@@ -77,6 +77,7 @@ export function Navigation({
   activeDownloadsCount = 0,
 }: NavigationProps) {
   const isDesktop = useIsDesktop(768);
+  const isDynamicHub = activeTab === 'anime' || activeTab === 'kids';
 
   const getCount = (id: NavTab): number => {
     if (id === 'watchlist') return watchlistCount;
@@ -130,7 +131,13 @@ export function Navigation({
         aria-label="Navegação principal"
         className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-[calc(var(--safe-bottom)+10px)] pt-2"
       >
-        <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-between gap-1 rounded-2xl border border-[var(--ph-border)] bg-[var(--ph-surface-glass)] p-1.5 shadow-2xl shadow-black/25 backdrop-blur-xl">
+        <div
+          className={`pointer-events-auto mx-auto flex max-w-md items-center justify-between gap-1 rounded-2xl border p-1.5 shadow-2xl shadow-black/35 backdrop-blur-xl transition-colors duration-300 ${
+            isDynamicHub
+              ? 'border-white/10 bg-black/45'
+              : 'border-[var(--ph-border)] bg-[var(--ph-surface-glass)]'
+          }`}
+        >
           {mobileActions.map((item) => {
             const Icon = item.icon;
             return (
@@ -173,7 +180,11 @@ export function Navigation({
       initial={false}
       animate={{ width: collapsed ? 76 : 228 }}
       transition={{ type: 'spring', stiffness: 340, damping: 32 }}
-      className="fixed inset-y-0 left-0 z-30 flex flex-col border-r border-[var(--ph-border)] bg-[var(--ph-sidebar)] backdrop-blur-xl"
+      className={`fixed inset-y-0 left-0 z-30 flex flex-col border-r backdrop-blur-xl transition-colors duration-300 ${
+        isDynamicHub
+          ? 'border-white/10 bg-black/45'
+          : 'border-[var(--ph-border)] bg-[var(--ph-sidebar)]'
+      }`}
     >
       {/* Topo: Logo */}
       <div className="flex h-16 items-center justify-between px-4">

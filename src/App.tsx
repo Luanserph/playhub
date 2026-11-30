@@ -692,7 +692,13 @@ export default function App() {
       >
         {/* Topbar minimalista no Mobile (logo + ações + barra discreta de Hubs) */}
         {!isDesktop && (
-          <header className="sticky top-0 z-30 border-b border-[var(--ph-border)] bg-[var(--ph-topbar)] px-4 pb-2.5 pt-[calc(var(--safe-top)+10px)] backdrop-blur-xl">
+          <header
+            className={`sticky top-0 z-30 border-b px-4 pb-2.5 pt-[calc(max(var(--safe-top,0px),env(safe-area-inset-top,24px))+12px)] backdrop-blur-xl transition-colors duration-300 ${
+              activeTab === 'anime' || activeTab === 'kids'
+                ? 'border-white/10 bg-black/45'
+                : 'border-[var(--ph-border)] bg-[var(--ph-topbar)]'
+            }`}
+          >
             <div className="flex items-center justify-between">
               <button
                 type="button"

@@ -11,6 +11,8 @@ interface MediaRowProps {
   onToggleWatchlist: (item: MediaItem) => void;
   onSelect: (item: MediaItem) => void;
   onViewAll?: () => void;
+  activeItemKey?: string | null;
+  onActivateItem?: (item: MediaItem) => void;
 }
 
 export function MediaRow({
@@ -21,8 +23,11 @@ export function MediaRow({
   onToggleWatchlist,
   onSelect,
   onViewAll,
+  activeItemKey,
+  onActivateItem,
 }: MediaRowProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const lastScrollCheckRef = useRef(0);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
 
@@ -31,7 +36,32 @@ export function MediaRow({
     if (!el) return;
     setCanScrollLeft(el.scrollLeft > 8);
     setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 8);
-  }, []);
+
+    // No scroll horizontal (mobile/touch), destaca o card em foco na lateral esquerda do carrossel
+    if (onActivateItem && items.length > 0) {
+      const now = Date.now();
+      if (now - lastScrollCheckRef.current >= 160) {
+        lastScrollCheckRef.current = now;
+        const containerRect = el.getBoundingClientRect();
+        const focalX = containerRect.left + Math.min(containerRect.width * 0.25, 110);
+        const cards = el.querySelectorAll<HTMLElement>('[data-hub-item-key]');
+        let bestIdx = -1;
+        let bestDist = Infinity;
+        cards.forEach((node, idx) => {
+          const rect = node.getBoundingClientRect();
+          const centerX = rect.left + rect.width * 0.5;
+          const dist = Math.abs(centerX - focalX);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestIdx = idx;
+          }
+        });
+        if (bestIdx >= 0 && items[bestIdx]) {
+          onActivateItem(items[bestIdx]);
+        }
+      }
+    }
+  }, [items, onActivateItem]);
 
   useEffect(() => {
     updateScrollState();
@@ -100,6 +130,9 @@ export function MediaRow({
                 inWatchlist={watchlistKeys.has(key)}
                 onToggleWatchlist={onToggleWatchlist}
                 onSelect={onSelect}
+                onActivate={onActivateItem}
+                isActive={activeItemKey === key}
+                dataHubItemKey={onActivateItem ? key : undefined}
                 className="w-[144px] shrink-0 sm:w-[168px] lg:w-[184px]"
               />
             );

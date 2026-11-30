@@ -11,6 +11,9 @@ interface MediaCardProps {
   inWatchlist?: boolean;
   onToggleWatchlist?: (item: MediaItem) => void;
   onSelect: (item: MediaItem) => void;
+  onActivate?: (item: MediaItem) => void;
+  isActive?: boolean;
+  dataHubItemKey?: string;
   index?: number;
   className?: string;
 }
@@ -27,6 +30,9 @@ export function MediaCard({
   inWatchlist = false,
   onToggleWatchlist,
   onSelect,
+  onActivate,
+  isActive = false,
+  dataHubItemKey,
   index = 0,
   className = '',
 }: MediaCardProps) {
@@ -36,18 +42,25 @@ export function MediaCard({
   const posterUrl = getImageUrl(item.poster_path, 'w500');
   const [imgFailed, setImgFailed] = useState(false);
   const [extractAmbient, setExtractAmbient] = useState(false);
-  const ambientRgb = useAmbientRgb(posterUrl, extractAmbient);
+  const ambientRgb = useAmbientRgb(posterUrl, extractAmbient || isActive);
 
   useEffect(() => {
     setImgFailed(false);
   }, [item.poster_path]);
 
+  const handleInteract = () => {
+    setExtractAmbient(true);
+    onActivate?.(item);
+  };
+
   return (
     <motion.div
       role="button"
       tabIndex={0}
-      onMouseEnter={() => setExtractAmbient(true)}
-      onFocus={() => setExtractAmbient(true)}
+      data-hub-active={isActive ? 'true' : undefined}
+      data-hub-item-key={dataHubItemKey}
+      onMouseEnter={handleInteract}
+      onFocus={handleInteract}
       onClick={() => onSelect(item)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {

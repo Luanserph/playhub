@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "0.3.5"
+version = "1.0.0"
 description = "PlayHub - Cinema em casa com catálogo editorial e player nativo"
 authors = ["PlayHub"]
 license = ""

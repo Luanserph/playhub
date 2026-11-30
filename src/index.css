@@ -145,12 +145,135 @@
 }
 
 .ph-ambient-card:hover .ph-ambient-frame,
-.ph-ambient-card:focus-visible .ph-ambient-frame {
-  border-color: rgba(var(--ambient-rgb, 228, 228, 231), 0.75);
+.ph-ambient-card:focus-visible .ph-ambient-frame,
+.ph-ambient-card[data-hub-active="true"] .ph-ambient-frame {
+  border-color: rgba(var(--ambient-rgb, 228, 228, 231), 0.78);
   box-shadow:
-    0 0 0 0.5px rgba(var(--ambient-rgb, 228, 228, 231), 0.45),
-    0 14px 32px -8px rgba(var(--ambient-rgb, 228, 228, 231), 0.34),
-    0 0 18px -4px rgba(var(--ambient-rgb, 228, 228, 231), 0.28);
+    0 0 0 0.5px rgba(var(--ambient-rgb, 228, 228, 231), 0.5),
+    0 14px 32px -8px rgba(var(--ambient-rgb, 228, 228, 231), 0.36),
+    0 0 20px -4px rgba(var(--ambient-rgb, 228, 228, 231), 0.32);
+}
+
+.ph-ambient-card[data-hub-active="true"] {
+  transform: translateY(-4px);
+}
+
+/* Camadas GPU-accelerated do DynamicHubBackdrop (Área Animes & Área Kids) */
+@keyframes ph-backdrop-drift {
+  0% {
+    transform: scale(1.1) translate3d(0%, 0%, 0);
+  }
+  100% {
+    transform: scale(1.17) translate3d(-1.6%, -1.1%, 0);
+  }
+}
+
+.animate-backdrop-drift {
+  animation: ph-backdrop-drift 22s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes ph-aurora-a {
+  0%,
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translate3d(6%, -4%, 0) scale(1.1);
+    opacity: 1;
+  }
+}
+
+@keyframes ph-aurora-b {
+  0%,
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(1.04);
+    opacity: 0.65;
+  }
+  50% {
+    transform: translate3d(-6%, 5%, 0) scale(0.95);
+    opacity: 0.95;
+  }
+}
+
+.animate-aurora-a {
+  animation: ph-aurora-a 18s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-aurora-b {
+  animation: ph-aurora-b 22s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes ph-sakura-fall {
+  0% {
+    transform: translate3d(0, -8vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.75;
+  }
+  50% {
+    transform: translate3d(28px, 48vh, 0) rotate(140deg);
+    opacity: 0.6;
+  }
+  88% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(-16px, 108vh, 0) rotate(290deg);
+    opacity: 0;
+  }
+}
+
+.animate-sakura-fall {
+  animation: ph-sakura-fall linear infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes ph-kids-float {
+  0% {
+    transform: translate3d(0, 106vh, 0) scale(0.85) rotate(0deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.65;
+  }
+  55% {
+    transform: translate3d(-20px, 48vh, 0) scale(1.05) rotate(120deg);
+    opacity: 0.55;
+  }
+  88% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate3d(18px, -10vh, 0) scale(0.9) rotate(240deg);
+    opacity: 0;
+  }
+}
+
+.animate-kids-float {
+  animation: ph-kids-float ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.ph-manga-halftone {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.9) 1px, transparent 1px);
+  background-size: 10px 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ken-burns,
+  .animate-hero-breathe,
+  .animate-backdrop-drift,
+  .animate-aurora-a,
+  .animate-aurora-b,
+  .animate-sakura-fall,
+  .animate-kids-float {
+    animation: none !important;
+  }
 }
 
 /* Estilo editorial das legendas e elevação acima da barra de controles quando o HUD está visível */
