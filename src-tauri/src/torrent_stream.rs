@@ -11,7 +11,7 @@ use axum::routing::get;
 use axum::Router;
 use bytes::Bytes;
 use http::{HeaderMap, HeaderValue, StatusCode};
-use librqbit::{AddTorrent, AddTorrentOptions, ManagedTorrentHandle, Session, SessionOptions};
+use librqbit::{AddTorrent, AddTorrentOptions, ManagedTorrent, Session, SessionOptions};
 use serde::Serialize;
 use tauri::Manager;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt};
@@ -53,7 +53,7 @@ pub struct TorrentStreamInfo {
 
 #[derive(Clone)]
 struct HttpStreamState {
-    handle: ManagedTorrentHandle,
+    handle: Arc<ManagedTorrent>,
     file_id: usize,
     content_type: &'static str,
 }
@@ -144,7 +144,7 @@ async fn handle_http_stream(
     State(state): State<HttpStreamState>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
-    let mut file_stream = match state.handle.stream(state.file_id).await {
+    let mut file_stream = match state.handle.clone().stream(state.file_id).await {
         Ok(s) => s,
         Err(err) => {
             log::error!("[torrent_stream] Falha ao abrir FileStream: {err:#}");
