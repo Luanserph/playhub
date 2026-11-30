@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
@@ -38,6 +38,7 @@ import type {
   SeasonDetails,
 } from '../types/media';
 import type { LanguageConfig } from '../utils/locale';
+import { useAmbientRgb } from '../utils/ambientColor';
 
 interface DetailsModalProps {
   item: MediaItem | null;
@@ -276,6 +277,10 @@ function DetailsFullView({
   const displayStars = hoverStar ?? userRating;
   const activeBackdropPath = backdrops[slideIndex] || backdrops[0] || null;
   const activeBackdropSize = item.backdrop_path || details?.backdrops?.length ? 'w1280' : 'w500';
+  const activeBackdropUrl = activeBackdropPath
+    ? getImageUrl(activeBackdropPath, activeBackdropSize)
+    : null;
+  const ambientRgb = useAmbientRgb(activeBackdropUrl, Boolean(activeBackdropUrl));
   const logoUrl = details?.logoPath ? getImageUrl(details.logoPath, 'w500') : null;
 
   const seasonThemeBgPath =
@@ -388,7 +393,11 @@ function DetailsFullView({
       exit={{ opacity: 0, scale: 0.97, y: 12 }}
       transition={MODAL_SPRING}
       onClick={(e) => e.stopPropagation()}
-      className="relative z-10 flex h-[92vh] w-[95vw] max-w-6xl flex-col overflow-hidden rounded-3xl border border-[var(--ph-border)] bg-[var(--ph-surface)] shadow-2xl"
+      style={{
+        '--ambient-rgb': ambientRgb,
+        borderColor: `rgba(${ambientRgb}, 0.24)`,
+      } as CSSProperties}
+      className="relative z-10 flex h-[92vh] w-[95vw] max-w-6xl flex-col overflow-hidden rounded-3xl border bg-[var(--ph-surface)] shadow-2xl transition-colors duration-700"
     >
       {/* Barra fixa flutuante: Voltar + Fechar */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between px-4 py-4 sm:px-6">
@@ -413,23 +422,32 @@ function DetailsFullView({
 
       {/* Área rolável completa */}
       <div ref={scrollContainerRef} className="flex-1 overflow-y-auto">
-        {/* TOPO CINEMATOGRÁFICO com Slideshow Crossfade */}
+        {/* TOPO CINEMATOGRÁFICO com Slideshow Crossfade + Ken Burns + Ambilight */}
         <div className="relative min-h-[380px] w-full overflow-hidden bg-[#09090B] sm:min-h-[450px] lg:min-h-[500px]">
           <AnimatePresence mode="sync">
             {activeBackdropPath && (
               <motion.img
                 key={activeBackdropPath}
-                src={getImageUrl(activeBackdropPath, activeBackdropSize) || ''}
+                src={activeBackdropUrl || ''}
                 alt={title}
-                initial={{ opacity: 0, scale: 1.03 }}
-                animate={{ opacity: 1, scale: 1 }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
                 onError={(e) => handleTmdbImageError(e, activeBackdropPath, activeBackdropSize)}
-                className="absolute inset-0 h-full w-full object-cover object-center"
+                className="animate-ken-burns absolute inset-0 h-full w-full object-cover object-center"
               />
             )}
           </AnimatePresence>
+
+          {/* Brilho ambiente sutil da paleta do título */}
+          <div
+            className="pointer-events-none absolute inset-0 transition-all duration-700"
+            style={{
+              background:
+                'radial-gradient(ellipse 80% 55% at 50% 0%, rgba(var(--ambient-rgb), 0.22) 0%, transparent 70%)',
+            }}
+          />
 
           {/* Gradientes escuros na base e lateral esquerda para leitura impecável */}
           <div
@@ -447,9 +465,9 @@ function DetailsFullView({
             }}
           />
 
-          {/* Controles discretos do slideshow (setas + bolinhas) */}
+          {/* Controles discretos do slideshow: topo central no mobile retrato (sem sobrepor botões) e canto inferior direito no desktop */}
           {backdrops.length > 1 && (
-            <div className="absolute bottom-5 right-5 z-20 flex items-center gap-2 sm:bottom-7 sm:right-8">
+            <div className="absolute left-1/2 top-4 z-20 flex -translate-x-1/2 items-center gap-2 sm:bottom-7 sm:left-auto sm:right-8 sm:top-auto sm:translate-x-0">
               <button
                 type="button"
                 onClick={() =>

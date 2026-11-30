@@ -11,7 +11,9 @@ use axum::routing::get;
 use axum::Router;
 use bytes::Bytes;
 use http::{HeaderMap, HeaderValue, StatusCode};
-use librqbit::{AddTorrent, AddTorrentOptions, ManagedTorrent, Session, SessionOptions};
+use librqbit::{
+    AddTorrent, AddTorrentOptions, DhtSessionConfig, ManagedTorrent, Session, SessionOptions,
+};
 use serde::Serialize;
 use tauri::Manager;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt};
@@ -238,6 +240,11 @@ pub async fn start_torrent_stream(
         .map_err(|e| format!("Falha ao criar pasta temporária de cache: {e}"))?;
 
     let session_opts = SessionOptions {
+        dht: Some(DhtSessionConfig {
+            bootstrap_addrs: None,
+            port: None,
+            persistence: None,
+        }),
         fastresume: false,
         persistence: None,
         ..Default::default()

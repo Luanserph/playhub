@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Bookmark, Download, Film, HelpCircle, Loader2, Play, Search, Settings, Star, X } from 'lucide-react';
+import { AmbientShowcase } from './components/AmbientShowcase';
 import { CatalogBrowser } from './components/CatalogBrowser';
 import { CommandSearch } from './components/CommandSearch';
 import { ContinueWatchingRow } from './components/ContinueWatchingRow';
@@ -95,6 +96,7 @@ export default function App() {
     setTheme,
     setLanguage,
     setDownloadDir,
+    setAmbientShowcaseEnabled,
     updatePlaybackPreference,
     updateSourcePreference,
     exportBackupJson,
@@ -140,6 +142,7 @@ export default function App() {
 
   const [selected, setSelected] = useState<MediaItem | null>(null);
   const [activeSession, setActiveSession] = useState<ActivePlayerSession | null>(null);
+  const [ambientOpen, setAmbientOpen] = useState(false);
   const [downloads, setDownloads] = useState<DownloadItem[]>([]);
   const [resolvedDownloadDir, setResolvedDownloadDir] = useState('');
 
@@ -330,6 +333,42 @@ export default function App() {
 
   // Interceptador global: abre links externos http(s) no navegador padrão do sistema (Tauri / Web)
   useEffect(() => installExternalLinkInterceptor(), []);
+
+  // Descanso de Tela automático (Ambient Showcase) após 90s de inatividade fora do player
+  useEffect(() => {
+    if (
+      preferences.ambientShowcaseEnabled === false ||
+      activeSession ||
+      ambientOpen ||
+      trending.length === 0
+    ) {
+      return;
+    }
+
+    let idleTimer: number | null = null;
+    const resetTimer = () => {
+      if (idleTimer !== null) window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(() => {
+        setAmbientOpen(true);
+      }, 90000);
+    };
+
+    resetTimer();
+    const events: (keyof WindowEventMap)[] = [
+      'mousemove',
+      'mousedown',
+      'keydown',
+      'touchstart',
+      'scroll',
+      'wheel',
+    ];
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+
+    return () => {
+      if (idleTimer !== null) window.clearTimeout(idleTimer);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [preferences.ambientShowcaseEnabled, activeSession, ambientOpen, trending.length]);
 
   // Atalho global Ctrl+K / Cmd+K para abrir a busca Spotlight (desabilitado com o player aberto)
   useEffect(() => {
@@ -980,6 +1019,8 @@ export default function App() {
           setDownloadDir(dir);
           window.setTimeout(() => void refreshDownloads(), 700);
         }}
+        onChangeAmbientShowcase={setAmbientShowcaseEnabled}
+        onLaunchAmbientShowcase={() => setAmbientOpen(true)}
         onExportBackup={exportBackupJson}
         onImportBackup={importBackupJson}
         appVersion={appVersion}
@@ -1094,6 +1135,13 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Modo Descanso de Tela (Ambient Showcase) */}
+      <AmbientShowcase
+        open={ambientOpen && !activeSession}
+        items={trending}
+        onClose={() => setAmbientOpen(false)}
+      />
 
       {/* Player de Vídeo Editorial em Tela Cheia */}
       <AnimatePresence>

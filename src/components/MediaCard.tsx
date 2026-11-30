@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { motion } from 'framer-motion';
 import { Bookmark, Check, Film, Star, Tv } from 'lucide-react';
 import { getImageUrl, handleTmdbImageError } from '../services/tmdb';
 import type { MediaItem } from '../types/media';
+import { useAmbientRgb } from '../utils/ambientColor';
 
 interface MediaCardProps {
   item: MediaItem;
@@ -34,6 +35,8 @@ export function MediaCard({
   const tmdbScore = item.vote_average ? item.vote_average.toFixed(1) : null;
   const posterUrl = getImageUrl(item.poster_path, 'w500');
   const [imgFailed, setImgFailed] = useState(false);
+  const [extractAmbient, setExtractAmbient] = useState(false);
+  const ambientRgb = useAmbientRgb(posterUrl, extractAmbient);
 
   useEffect(() => {
     setImgFailed(false);
@@ -43,6 +46,8 @@ export function MediaCard({
     <motion.div
       role="button"
       tabIndex={0}
+      onMouseEnter={() => setExtractAmbient(true)}
+      onFocus={() => setExtractAmbient(true)}
       onClick={() => onSelect(item)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -57,7 +62,8 @@ export function MediaCard({
         y: { ...CARD_SPRING, delay: Math.min(index * 0.03, 0.24) },
       }}
       whileHover={{ y: -6, transition: CARD_SPRING }}
-      className={`group relative isolate flex cursor-pointer flex-col overflow-visible text-left transition-all duration-300 hover:-translate-y-1.5 hover:scale-[1.02] active:scale-[0.98] focus:outline-none ${className}`}
+      style={{ '--ambient-rgb': ambientRgb } as CSSProperties}
+      className={`ph-ambient-card group relative isolate flex cursor-pointer flex-col overflow-visible text-left transition-all duration-300 hover:-translate-y-1.5 hover:scale-[1.02] active:scale-[0.98] focus:outline-none ${className}`}
     >
       {/* Wrapper com Ambilight Editorial sutil atrás do pôster */}
       <div className="relative overflow-visible">
@@ -68,12 +74,12 @@ export function MediaCard({
             aria-hidden="true"
             loading="lazy"
             draggable={false}
-            className="pointer-events-none absolute -inset-2 -z-10 h-[calc(100%+16px)] w-[calc(100%+16px)] scale-105 rounded-2xl object-cover opacity-0 blur-2xl saturate-150 transition-opacity duration-500 group-hover:opacity-40 group-focus-visible:opacity-40"
+            className="pointer-events-none absolute -inset-2 -z-10 h-[calc(100%+16px)] w-[calc(100%+16px)] scale-105 rounded-2xl object-cover opacity-0 blur-2xl saturate-150 transition-opacity duration-500 group-hover:opacity-35 group-focus-visible:opacity-35"
           />
         )}
 
-        {/* Pôster 2:3 */}
-        <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl border border-[var(--ph-border)] bg-[var(--ph-surface)] transition-all duration-300 group-hover:border-white/25 group-hover:shadow-xl group-hover:shadow-black/40 group-focus-visible:ring-2 group-focus-visible:ring-[var(--ph-text)]">
+        {/* Pôster 2:3 com borda neon fina dinâmica da cor da capa */}
+        <div className="ph-ambient-frame relative aspect-[2/3] w-full overflow-hidden rounded-xl border border-[var(--ph-border)] bg-[var(--ph-surface)] transition-all duration-300 group-focus-visible:ring-2 group-focus-visible:ring-[var(--ph-text)]">
         {posterUrl && !imgFailed ? (
           <img
             src={posterUrl}

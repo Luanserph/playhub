@@ -62,7 +62,7 @@ jobs:
             npx tauri android init --ci
           fi
 
-      - name: Configurar usesCleartextTraffic com segurança
+      - name: Configurar usesCleartextTraffic e configChanges com segurança
         shell: bash
         run: |
           node -e '
@@ -74,6 +74,13 @@ jobs:
             } else {
               xml = xml.replace(/<application\b/, "<application\n        android:usesCleartextTraffic=\"true\"");
             }
+            const cfgVal = "orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode";
+            xml = xml.replace(/<activity\b([\s\S]*?)>/, (match, attrs) => {
+              if (/android:configChanges\s*=\s*"[^"]*"/.test(attrs)) {
+                return "<activity" + attrs.replace(/android:configChanges\s*=\s*"[^"]*"/, `android:configChanges="${cfgVal}"`) + ">";
+              }
+              return `<activity\n            android:configChanges="${cfgVal}"` + attrs + ">";
+            });
             fs.writeFileSync(p, xml, "utf8");
             console.log("=== AndroidManifest.xml final ===");
             console.log(xml);

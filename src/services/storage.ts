@@ -37,6 +37,7 @@ export interface UserPreferences {
   playback: PlaybackPreferences;
   sources: SourcePreferences;
   downloadDir?: string;
+  ambientShowcaseEnabled?: boolean;
 }
 
 export interface AddonEntry {
@@ -96,6 +97,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
     torznabApiKey: '',
   },
   downloadDir: '',
+  ambientShowcaseEnabled: true,
 };
 
 export function getMediaKey(item: Pick<MediaItem, 'media_type' | 'id'>): string {
@@ -314,6 +316,7 @@ function normalizePreferences(
           : (torznabFallback?.apiKey ?? ''),
     },
     downloadDir: typeof saved?.downloadDir === 'string' ? saved.downloadDir : '',
+    ambientShowcaseEnabled: saved?.ambientShowcaseEnabled ?? true,
   };
 }
 
@@ -852,6 +855,14 @@ export function usePlayHubStorage() {
     });
   }, []);
 
+  const setAmbientShowcaseEnabled = useCallback((enabled: boolean) => {
+    setPreferencesState((prev) => {
+      const next: UserPreferences = { ...prev, ambientShowcaseEnabled: enabled };
+      savePreferences(next);
+      return next;
+    });
+  }, []);
+
   const updatePlaybackPreference = useCallback(
     <K extends keyof PlaybackPreferences>(key: K, value: PlaybackPreferences[K]) => {
       setPreferencesState((prev) => {
@@ -1005,6 +1016,7 @@ export function usePlayHubStorage() {
     setTheme,
     setLanguage,
     setDownloadDir,
+    setAmbientShowcaseEnabled,
     updatePlaybackPreference,
     updateSourcePreference,
     exportBackupJson,

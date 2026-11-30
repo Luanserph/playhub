@@ -76,6 +76,8 @@ interface SettingsModalProps {
   ) => void;
   resolvedDownloadDir?: string;
   onChangeDownloadDir?: (dir: string) => void;
+  onChangeAmbientShowcase?: (enabled: boolean) => void;
+  onLaunchAmbientShowcase?: () => void;
   onExportBackup: (options?: { includeTmdbKey?: boolean }) => void;
   onImportBackup: (rawJson: string) => Promise<{ ok: boolean; error?: string }>;
   appVersion?: string;
@@ -122,6 +124,8 @@ export function SettingsModal({
   onChangeSource,
   resolvedDownloadDir = '',
   onChangeDownloadDir,
+  onChangeAmbientShowcase,
+  onLaunchAmbientShowcase,
   onExportBackup,
   onImportBackup,
   appVersion = '0.3.0',
@@ -587,6 +591,53 @@ export function SettingsModal({
                     );
                   })}
                 </div>
+
+                {/* Modo Descanso de Tela (Ambient Showcase) */}
+                {onChangeAmbientShowcase && (
+                  <div className="mt-3.5 flex items-center justify-between gap-3 rounded-2xl border border-[var(--ph-border)] bg-[var(--ph-surface-2)] px-4 py-3.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-medium text-[var(--ph-text)]">
+                        Descanso de Tela (Ambient Showcase)
+                      </p>
+                      <p className="mt-0.5 text-xs text-[var(--ph-text-muted)]">
+                        Exibe destaques em tela cheia com efeito Ken Burns após 90s de inatividade.
+                      </p>
+                      {onLaunchAmbientShowcase && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onLaunchAmbientShowcase();
+                          }}
+                          className="mt-2 inline-flex items-center rounded-lg border border-[var(--ph-border)] bg-[var(--ph-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ph-text)] transition-colors hover:bg-[var(--ph-hover)]"
+                        >
+                          Iniciar agora
+                        </button>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={preferences.ambientShowcaseEnabled !== false}
+                      onClick={() =>
+                        onChangeAmbientShowcase(preferences.ambientShowcaseEnabled === false)
+                      }
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                        preferences.ambientShowcaseEnabled !== false
+                          ? 'bg-[var(--ph-btn-primary-bg)]'
+                          : 'bg-[var(--ph-border-strong)]'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                          preferences.ambientShowcaseEnabled !== false
+                            ? 'translate-x-6 bg-[var(--ph-btn-primary-fg)]'
+                            : 'translate-x-1 bg-white'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                )}
               </section>
 
               {/* Seção: Idioma Preferido */}

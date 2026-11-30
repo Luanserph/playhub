@@ -124,7 +124,7 @@ function getAspectVideoClass(mode: AspectRatioMode): string {
 }
 
 const STARTUP_TIMEOUT_MS = 6000;
-const CONTROLS_HIDE_MS = 3000;
+const CONTROLS_HIDE_MS = 4000;
 const PT_AUDIO_REGEX = /\b(pt|por|pob|pt-br|ptbr|portugues|português|brazil|brasil|dublado)\b/i;
 
 function formatTime(seconds: number): string {
@@ -1875,33 +1875,26 @@ export function VideoPlayer({
           </div>
         </div>
       )}
-      {/* Zona superior ampliada (h-12) para revelar a barra completa por 3s (inclusive sobre o iframe do Embed) */}
-      {phase !== 'empty' && (
+      {/* Zona de toque invisível no topo (h-14) com indicador minimalista central para revelar a barra superior */}
+      {phase !== 'empty' && !showTopBar && (
         <div
+          role="button"
+          tabIndex={0}
+          aria-label="Mostrar barra superior do player"
           onMouseEnter={scheduleControlsHide}
           onTouchStart={scheduleControlsHide}
           onClick={scheduleControlsHide}
-          className={`fixed left-0 right-0 top-0 z-40 h-12 ${
-            showTopBar ? 'pointer-events-none' : 'pointer-events-auto'
-          }`}
-        />
-      )}
-
-      {/* Botão flutuante discreto de retorno sempre acessível quando a barra superior estiver oculta */}
-      {phase !== 'empty' && !showTopBar && (
-        <button
-          type="button"
-          onClick={handleClose}
-          aria-label="Voltar ao catálogo"
-          style={{
-            top: 'calc(env(safe-area-inset-top, 12px) + 10px)',
-            left: '14px',
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              scheduleControlsHide();
+            }
           }}
-          className="fixed z-50 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/55 px-3 py-1.5 text-xs font-medium text-white opacity-55 shadow-lg backdrop-blur-md transition-all duration-200 hover:opacity-100 active:scale-95"
+          style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 8px)' }}
+          className="fixed left-0 right-0 top-0 z-40 flex h-14 cursor-pointer items-start justify-center"
         >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Voltar</span>
-        </button>
+          <span className="h-1 w-10 rounded-full bg-white/30 shadow-sm backdrop-blur-sm transition-colors hover:bg-white/60" />
+        </div>
       )}
 
       {/* Mídia: Vídeo Nativo ou Embed (imdb.su) */}

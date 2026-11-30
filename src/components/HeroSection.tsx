@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Info, Loader2, Play, Star } from 'lucide-react';
 import { getImageUrl, getMediaDetails, handleTmdbImageError } from '../services/tmdb';
 import type { MediaItem, PlayRequest } from '../types/media';
+import { useAmbientRgb } from '../utils/ambientColor';
 
 interface HeroSectionProps {
   items: MediaItem[];
@@ -21,6 +22,8 @@ export function HeroSection({ items, onOpenDetails, onPlay }: HeroSectionProps) 
 
   const safeIndex = featured.length > 0 ? activeIndex % featured.length : 0;
   const item = featured[safeIndex];
+  const backdropUrl = item ? getImageUrl(item.backdrop_path, 'w1280') : null;
+  const ambientRgb = useAmbientRgb(backdropUrl, Boolean(backdropUrl));
 
   useEffect(() => {
     setBackdropFailed(false);
@@ -39,7 +42,6 @@ export function HeroSection({ items, onOpenDetails, onPlay }: HeroSectionProps) 
   const title = item.title || item.name || 'Sem título';
   const year = (item.release_date || item.first_air_date || '').slice(0, 4);
   const score = item.vote_average ? item.vote_average.toFixed(1) : null;
-  const backdropUrl = getImageUrl(item.backdrop_path, 'w1280');
 
   const handleQuickPlay = async () => {
     if (resolvingPlay) return;
@@ -68,15 +70,16 @@ export function HeroSection({ items, onOpenDetails, onPlay }: HeroSectionProps) 
     <section
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
+      style={{ '--ambient-rgb': ambientRgb } as CSSProperties}
       className="relative min-h-[66vh] w-full overflow-hidden sm:min-h-[74vh] lg:min-h-[78vh]"
     >
-      {/* Backdrop full-bleed com crossfade suave */}
+      {/* Backdrop full-bleed com efeito Ken Burns lento e crossfade suave */}
       <AnimatePresence mode="sync">
         {backdropUrl && !backdropFailed && (
           <motion.img
             key={`${item.media_type}-${item.id}`}
-            initial={{ opacity: 0, scale: 1.035 }}
-            animate={{ opacity: 1, scale: 1 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
             src={backdropUrl}
@@ -84,17 +87,17 @@ export function HeroSection({ items, onOpenDetails, onPlay }: HeroSectionProps) 
             onError={(e) =>
               handleTmdbImageError(e, item.backdrop_path, 'w1280', () => setBackdropFailed(true))
             }
-            className="absolute inset-0 h-full w-full object-cover object-center"
+            className="animate-ken-burns absolute inset-0 h-full w-full object-cover object-center"
           />
         )}
       </AnimatePresence>
 
-      {/* Gradientes cinematográficos + respiração editorial sutil */}
+      {/* Gradientes cinematográficos + brilho ambiente dinâmico da cor da arte */}
       <div
-        className="animate-hero-breathe pointer-events-none absolute inset-0"
+        className="animate-hero-breathe pointer-events-none absolute inset-0 transition-all duration-700"
         style={{
           background:
-            'radial-gradient(ellipse 80% 60% at 20% 80%, rgba(255,255,255,0.07) 0%, transparent 65%)',
+            'radial-gradient(ellipse 85% 65% at 18% 82%, rgba(var(--ambient-rgb), 0.22) 0%, transparent 68%)',
         }}
       />
       <div

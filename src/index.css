@@ -26,6 +26,7 @@
     --ph-scrollbar: rgba(255, 255, 255, 0.14);
     --ph-scrollbar-hover: rgba(255, 255, 255, 0.26);
     --ph-backdrop-overlay: rgba(0, 0, 0, 0.74);
+    --ambient-rgb: 228, 228, 231;
   }
 
   [data-theme="light"] {
@@ -127,6 +128,29 @@
 .animate-hero-breathe {
   animation: ph-hero-breathe 9s ease-in-out infinite;
   will-change: opacity, transform;
+}
+
+@keyframes ph-ken-burns {
+  0% {
+    transform: scale(1) translate3d(0%, 0%, 0);
+  }
+  100% {
+    transform: scale(1.1) translate3d(-1.5%, -1%, 0);
+  }
+}
+
+.animate-ken-burns {
+  animation: ph-ken-burns 16s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.ph-ambient-card:hover .ph-ambient-frame,
+.ph-ambient-card:focus-visible .ph-ambient-frame {
+  border-color: rgba(var(--ambient-rgb, 228, 228, 231), 0.75);
+  box-shadow:
+    0 0 0 0.5px rgba(var(--ambient-rgb, 228, 228, 231), 0.45),
+    0 14px 32px -8px rgba(var(--ambient-rgb, 228, 228, 231), 0.34),
+    0 0 18px -4px rgba(var(--ambient-rgb, 228, 228, 231), 0.28);
 }
 
 /* Estilo editorial das legendas e elevação acima da barra de controles quando o HUD está visível */
