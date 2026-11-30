@@ -12,6 +12,8 @@ export interface MediaItem {
   vote_count: number;
   release_date?: string;
   first_air_date?: string;
+  genre_ids?: number[];
+  adult?: boolean;
 }
 
 export interface SeasonInfo {

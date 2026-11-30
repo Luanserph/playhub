@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import Hls from 'hls.js';
 import {
@@ -35,7 +35,11 @@ import {
 } from '../services/nativeTorrent';
 import { isAndroid, isTouchDevice } from '../services/platform';
 import { NeuralDubbingController } from '../services/neuralDubbing';
-import { openExternalUrl } from '../utils/externalLink';
+import {
+  openExternalUrl,
+  openExternalVideoUrl,
+  VLC_PLAY_STORE_URL,
+} from '../utils/externalLink';
 import {
   DEMO_TEST_STREAM,
   fetchLastStreamError,
@@ -218,6 +222,7 @@ export function VideoPlayer({
   const [nativeTorrentLoading, setNativeTorrentLoading] = useState(false);
   const [nativeTorrentError, setNativeTorrentError] = useState<string | null>(null);
   const [nativeTorrentNeedsExternalVlc, setNativeTorrentNeedsExternalVlc] = useState(false);
+  const [noAndroidVideoApp, setNoAndroidVideoApp] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   // Estado de reprodução
@@ -312,18 +317,34 @@ export function VideoPlayer({
     }
   };
 
-  const activeMagnetForNativeAndroid =
-    isAndroidStandalone &&
-    playerMode === 'native' &&
-    !isOfflinePlayback &&
-    activeStream &&
-    (activeStream.sourceType === 'torrent' || activeStream.url.startsWith('magnet:'))
-      ? activeStream.url.startsWith('magnet:')
-        ? activeStream.url
-        : activeStream.infoHash
-          ? `magnet:?xt=urn:btih:${activeStream.infoHash}&dn=${encodeURIComponent(request.title)}`
-          : null
-      : null;
+  const activeMagnetForNativeAndroid = useMemo(() => {
+    if (
+      !isAndroidStandalone ||
+      playerMode !== 'native' ||
+      isOfflinePlayback ||
+      !activeStream
+    ) {
+      return null;
+    }
+    if (activeStream.sourceType !== 'torrent' && !activeStream.url.startsWith('magnet:')) {
+      return null;
+    }
+    if (activeStream.url.startsWith('magnet:')) {
+      return activeStream.url;
+    }
+    if (activeStream.infoHash) {
+      return `magnet:?xt=urn:btih:${activeStream.infoHash}&dn=${encodeURIComponent(request.title)}`;
+    }
+    return null;
+  }, [
+    isAndroidStandalone,
+    playerMode,
+    isOfflinePlayback,
+    activeStream?.sourceType,
+    activeStream?.url,
+    activeStream?.infoHash,
+    request.title,
+  ]);
 
   const directHttpExternalUrl = nativeTorrentInfo?.url
     ? nativeTorrentInfo.url
@@ -508,7 +529,14 @@ export function VideoPlayer({
     setActivePopover(null);
     if (isAndroidStandalone) {
       if (directHttpExternalUrl) {
-        void openExternalUrl(directHttpExternalUrl);
+        void openExternalVideoUrl(directHttpExternalUrl, request.title).then((handled) => {
+          if (!handled) {
+            setNoAndroidVideoApp(true);
+            setEmbedNotice('Nenhum player de vídeo encontrado — recomendamos o VLC for Android.');
+          } else {
+            setNoAndroidVideoApp(false);
+          }
+        });
         return;
       }
       setEmbedNotice(
@@ -519,8 +547,8 @@ export function VideoPlayer({
 
     const targetUrl = directHttpExternalUrl || externalStreamUrl;
     if (!targetUrl) return;
-    void openExternalUrl(targetUrl);
-  }, [isAndroidStandalone, directHttpExternalUrl, externalStreamUrl]);
+    void openExternalVideoUrl(targetUrl, request.title);
+  }, [isAndroidStandalone, directHttpExternalUrl, externalStreamUrl, request.title]);
 
   const handleDownloadExternalM3u = useCallback(() => {
     if (!externalStreamUrl) return;
@@ -811,13 +839,17 @@ export function VideoPlayer({
     reloadNonce,
   ]);
 
+  const isResolvingOrEmpty = phase === 'resolving' || phase === 'empty';
+  const activeStreamReleaseHint = `${activeStream?.name ?? ''} ${activeStream?.title ?? ''} ${activeStream?.releaseTitle ?? ''}`;
+
   // 1b. Android Standalone: inicia streaming sequencial nativo em Rust (librqbit) para links magnet:
   useEffect(() => {
-    if (!activeMagnetForNativeAndroid || phase === 'resolving' || phase === 'empty') {
+    if (!activeMagnetForNativeAndroid || isResolvingOrEmpty) {
       setNativeTorrentInfo(null);
       setNativeTorrentLoading(false);
       setNativeTorrentError(null);
       setNativeTorrentNeedsExternalVlc(false);
+      setNoAndroidVideoApp(false);
       return;
     }
 
@@ -825,6 +857,7 @@ export function VideoPlayer({
     setNativeTorrentInfo(null);
     setNativeTorrentError(null);
     setNativeTorrentNeedsExternalVlc(false);
+    setNoAndroidVideoApp(false);
     setNativeTorrentLoading(true);
     setIsBuffering(true);
     setStatusMessage('Conectando aos peers e iniciando buffer...');
@@ -835,19 +868,22 @@ export function VideoPlayer({
         setNativeTorrentInfo(info);
         setNativeTorrentLoading(false);
 
-        const releaseHint = `${activeStream?.name ?? ''} ${activeStream?.title ?? ''} ${activeStream?.releaseTitle ?? ''}`;
         const compatible = isAndroidWebViewCompatibleFile(
           info.fileName,
           info.contentType,
-          releaseHint
+          activeStreamReleaseHint
         );
 
         if (!compatible) {
           setNativeTorrentNeedsExternalVlc(true);
           setIsBuffering(false);
           setPhase('ready');
-          setEmbedNotice(`Arquivo ${info.fileName} pronto — abrindo no VLC...`);
-          void openExternalUrl(info.url);
+          setEmbedNotice(`Arquivo pronto — abrindo no player de vídeo...`);
+          void openExternalVideoUrl(info.url, request.title).then((handled) => {
+            if (!cancelled && !handled) {
+              setNoAndroidVideoApp(true);
+            }
+          });
         } else {
           setNativeTorrentNeedsExternalVlc(false);
           setStatusMessage(`Carregando ${info.fileName}...`);
@@ -867,13 +903,7 @@ export function VideoPlayer({
     return () => {
       cancelled = true;
     };
-  }, [
-    activeMagnetForNativeAndroid,
-    activeStream?.name,
-    activeStream?.title,
-    activeStream?.releaseTitle,
-    phase === 'resolving' || phase === 'empty',
-  ]);
+  }, [activeMagnetForNativeAndroid, activeStreamReleaseHint, isResolvingOrEmpty, request.title]);
 
   // 2. Carrega o stream ativo com reset completo do <video>, hls.js apenas para .m3u8 e tratamento claro de erros
   useEffect(() => {
@@ -1035,8 +1065,10 @@ export function VideoPlayer({
         setNativeTorrentNeedsExternalVlc(true);
         setIsBuffering(false);
         setPhase('ready');
-        setEmbedNotice('Codec incompatível com WebView — abrindo stream local no VLC...');
-        void openExternalUrl(nativeTorrentInfo.url);
+        setEmbedNotice('Codec incompatível com WebView — abrindo stream local no player de vídeo...');
+        void openExternalVideoUrl(nativeTorrentInfo.url, request.title).then((handled) => {
+          if (!handled) setNoAndroidVideoApp(true);
+        });
         return;
       }
 
@@ -2163,9 +2195,9 @@ export function VideoPlayer({
             initial={{ opacity: 0, scale: 0.97 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0 }}
-            className="absolute inset-0 z-20 flex items-center justify-center bg-[#09090B]/92 px-6 pt-[calc(var(--safe-top)+64px)] backdrop-blur-md"
+            className="absolute inset-0 z-30 flex items-center justify-center bg-[#09090B]/92 px-4 pb-4 pt-[calc(var(--safe-top,0px)+64px)] backdrop-blur-md"
           >
-            <div className="w-full max-w-md rounded-2xl border border-white/[0.08] bg-[#121215] p-6 text-center shadow-2xl">
+            <div className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl border border-white/[0.08] bg-[#121215] p-5 text-center shadow-2xl sm:p-6">
               <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-white/[0.08] bg-[#18181B]">
                 <Server className="h-5 w-5 text-[#FAFAFA]" />
               </div>
@@ -2174,13 +2206,39 @@ export function VideoPlayer({
                   ? 'Stream P2P pronto para o VLC'
                   : 'Fonte MKV / HEVC requer App Externo ou Servidor LAN'}
               </h2>
-              <p className="mt-1.5 text-sm leading-relaxed text-[#A1A1AA]">
-                {nativeTorrentInfo
-                  ? `O arquivo "${nativeTorrentInfo.fileName}" usa container/codec incompatível com o WebView Android, mas já está sendo servido localmente em HTTP. Abra no VLC enquanto o PlayHub mantém o buffer ativo:`
-                  : 'No Android em modo standalone, arquivos MKV/HEVC não reproduzem direto no WebView. Escolha como deseja assistir:'}
+              <p className="mt-1.5 break-words text-sm leading-relaxed text-[#A1A1AA]">
+                {nativeTorrentInfo ? (
+                  <>
+                    O arquivo{' '}
+                    <span className="break-all font-mono text-xs text-white/90">
+                      {nativeTorrentInfo.fileName}
+                    </span>{' '}
+                    usa container/codec incompatível com o WebView Android, mas já está sendo servido localmente em HTTP. Abra no VLC enquanto o PlayHub mantém o buffer ativo:
+                  </>
+                ) : (
+                  'No Android em modo standalone, arquivos MKV/HEVC não reproduzem direto no WebView. Escolha como deseja assistir:'
+                )}
               </p>
+              {noAndroidVideoApp && (
+                <div className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/10 p-3 text-left text-xs leading-relaxed text-amber-200">
+                  <p className="font-semibold text-amber-100">
+                    Nenhum player de vídeo instalado
+                  </p>
+                  <p className="mt-1">
+                    Instale o <strong>VLC for Android</strong> (gratuito e sem anúncios) ou <strong>Nova Video Player / MX Player</strong> para reproduzir MKV/HEVC em alta qualidade.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void openExternalUrl(VLC_PLAY_STORE_URL)}
+                    className="mt-2.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    <span>Instalar VLC na Play Store</span>
+                  </button>
+                </div>
+              )}
               {nativeTorrentError && (
-                <p className="mt-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-1.5 text-xs text-red-300">
+                <p className="mt-2 break-words rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-1.5 text-xs text-red-300">
                   {nativeTorrentError}
                 </p>
               )}
@@ -2228,6 +2286,16 @@ export function VideoPlayer({
                   >
                     <Settings className="h-4 w-4" />
                     <span>Configurar Servidor LAN do PC</span>
+                  </button>
+                )}
+
+                {!noAndroidVideoApp && (
+                  <button
+                    type="button"
+                    onClick={() => void openExternalUrl(VLC_PLAY_STORE_URL)}
+                    className="mt-1 text-[11px] text-white/55 underline underline-offset-2 transition-colors hover:text-white"
+                  >
+                    Não tem o VLC? Instalar VLC for Android (ou Nova / MX Player)
                   </button>
                 )}
               </div>
@@ -2652,8 +2720,8 @@ export function VideoPlayer({
               </div>
             </div>
 
-            {/* Controles inferiores e popovers (somente no modo Player Nativo) */}
-            {playerMode === 'native' && phase !== 'error' && (
+            {/* Controles inferiores e popovers (somente no modo Player Nativo e sem overlay de erro/standalone) */}
+            {playerMode === 'native' && phase !== 'error' && !isUnsupportedStandaloneSource && (
             <div
               className={`relative mt-auto flex flex-col bg-gradient-to-t from-black/90 via-black/55 to-transparent px-5 pb-5 pt-14 transition-opacity duration-200 sm:px-8 sm:pb-7 ${
                 showControls ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'

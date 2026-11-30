@@ -97,6 +97,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
+          args: --config src-tauri/tauri.windows.conf.json
           tagName: v__VERSION__
           releaseName: 'PlayHub v__VERSION__'
           releaseBody: |
@@ -122,7 +123,7 @@ jobs:
 
       - name: Build Windows NSIS installer (manual workflow_dispatch)
         if: github.event_name == 'workflow_dispatch'
-        run: npm run tauri build
+        run: npm run tauri build -- --config src-tauri/tauri.windows.conf.json
 
       - name: Upload NSIS installer artifact (manual workflow_dispatch)
         if: github.event_name == 'workflow_dispatch'

@@ -87,6 +87,25 @@ fn is_video_file(file_name: &str) -> bool {
     VIDEO_EXTENSIONS.contains(&ext.as_str())
 }
 
+fn sanitize_stream_filename(file_name: &str) -> String {
+    let sanitized: String = file_name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = sanitized.trim_matches('_');
+    if trimmed.is_empty() {
+        "video.mp4".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 fn resolve_cache_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let base = app
         .path()
@@ -325,6 +344,7 @@ pub async fn start_torrent_stream(
 
     let router = Router::new()
         .route("/stream", get(handle_http_stream))
+        .route("/stream/{filename}", get(handle_http_stream))
         .with_state(http_state);
 
     tokio::spawn(async move {
@@ -345,8 +365,10 @@ pub async fn start_torrent_stream(
         });
     }
 
+    let safe_stream_name = sanitize_stream_filename(&file_name);
+
     Ok(TorrentStreamInfo {
-        url: format!("http://127.0.0.1:{port}/stream"),
+        url: format!("http://127.0.0.1:{port}/stream/{safe_stream_name}"),
         file_name,
         file_size,
         content_type: content_type.to_string(),

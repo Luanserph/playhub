@@ -1,4 +1,15 @@
-import { isDesktopTauri, isTauri } from '../services/platform';
+import { isAndroid, isDesktopTauri, isTauri } from '../services/platform';
+
+declare global {
+  interface Window {
+    PlayHubAndroid?: {
+      openVideoUrl?: (url: string, title?: string) => boolean;
+    };
+  }
+}
+
+export const VLC_PLAY_STORE_URL =
+  'https://play.google.com/store/apps/details?id=org.videolan.vlc';
 
 export function isTauriRuntime(): boolean {
   return isTauri();
@@ -48,6 +59,28 @@ export async function openExternalUrl(url: string): Promise<void> {
   }
 
   window.open(cleaned, '_blank', 'noopener,noreferrer');
+}
+
+/**
+ * Abre uma URL de vídeo em um player externo.
+ * No Android, usa a bridge Kotlin nativa `PlayHubAndroid.openVideoUrl`
+ * (Intent ACTION_VIEW com MIME type `video/*`), evitando redirecionamento para o Chrome.
+ * Retorna `false` se nenhum player de vídeo compatível estiver instalado no Android.
+ */
+export async function openExternalVideoUrl(url: string, title?: string): Promise<boolean> {
+  const cleaned = url.trim();
+  if (!cleaned) return false;
+
+  if (isAndroid() && typeof window !== 'undefined' && window.PlayHubAndroid?.openVideoUrl) {
+    try {
+      return Boolean(window.PlayHubAndroid.openVideoUrl(cleaned, title ?? ''));
+    } catch {
+      return false;
+    }
+  }
+
+  await openExternalUrl(cleaned);
+  return true;
 }
 
 export function installExternalLinkInterceptor(): () => void {

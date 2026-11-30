@@ -104,11 +104,25 @@ interface ActiveEngineState {
   fileName: string | null;
 }
 
+const MAX_META_CACHE_ENTRIES = 300;
+const MAX_SUB_LIST_CACHE_ENTRIES = 300;
+const MAX_SUB_VTT_CACHE_ENTRIES = 200;
+
 let activeState: ActiveEngineState | null = null;
 let lastStreamError: LastStreamError | null = null;
 const torrentMetaCache = new Map<string, TorrentMetaResponse>();
 const torrentSubListCache = new Map<string, EmbeddedSubtitleTrack[]>();
 const torrentSubVttCache = new Map<string, string>();
+
+function setCappedMap<K, V>(map: Map<K, V>, key: K, value: V, maxSize: number): void {
+  if (map.has(key)) {
+    map.delete(key);
+  } else if (map.size >= maxSize) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) map.delete(oldestKey);
+  }
+  map.set(key, value);
+}
 
 const TEXT_SUBTITLE_CODECS = new Set([
   'subrip',
@@ -482,7 +496,7 @@ export async function getTorrentMeta(
   };
 
   if (duration > 0) {
-    torrentMetaCache.set(cacheKey, meta);
+    setCappedMap(torrentMetaCache, cacheKey, meta, MAX_META_CACHE_ENTRIES);
   }
 
   return meta;
@@ -1010,7 +1024,7 @@ export async function getTorrentSubtitles(
   });
 
   if (tracks.length > 0) {
-    torrentSubListCache.set(cacheKey, tracks);
+    setCappedMap(torrentSubListCache, cacheKey, tracks, MAX_SUB_LIST_CACHE_ENTRIES);
   }
   return tracks;
 }
@@ -1091,7 +1105,7 @@ export async function extractTorrentSubtitleVtt(
   });
 
   if (vtt) {
-    torrentSubVttCache.set(cacheKey, vtt);
+    setCappedMap(torrentSubVttCache, cacheKey, vtt, MAX_SUB_VTT_CACHE_ENTRIES);
   }
   return vtt;
 }

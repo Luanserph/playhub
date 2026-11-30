@@ -9,13 +9,23 @@ import {
   PanelLeftOpen,
   Search,
   Settings,
+  ShieldCheck,
+  Sparkles,
   Star,
   Tv,
 } from 'lucide-react';
 import { useIsDesktop } from '../hooks/useIsDesktop';
 import { PlayHubLogo } from './PlayHubLogo';
 
-export type NavTab = 'home' | 'movie' | 'tv' | 'watchlist' | 'rated' | 'downloads';
+export type NavTab =
+  | 'home'
+  | 'movie'
+  | 'tv'
+  | 'anime'
+  | 'kids'
+  | 'watchlist'
+  | 'rated'
+  | 'downloads';
 
 interface NavigationProps {
   activeTab: NavTab;
@@ -30,10 +40,19 @@ interface NavigationProps {
   activeDownloadsCount?: number;
 }
 
-const NAV_ITEMS: { id: NavTab; label: string; mobileLabel: string; icon: typeof Home }[] = [
+const NAV_ITEMS: {
+  id: NavTab;
+  label: string;
+  mobileLabel: string;
+  icon: typeof Home;
+  badge?: string;
+  accent?: 'anime' | 'kids';
+}[] = [
   { id: 'home', label: 'Início', mobileLabel: 'Início', icon: Home },
   { id: 'movie', label: 'Filmes', mobileLabel: 'Filmes', icon: Film },
   { id: 'tv', label: 'Séries', mobileLabel: 'Séries', icon: Tv },
+  { id: 'anime', label: 'Animes', mobileLabel: 'Animes', icon: Sparkles, badge: 'JP', accent: 'anime' },
+  { id: 'kids', label: 'Kids', mobileLabel: 'Kids', icon: ShieldCheck, badge: '12-', accent: 'kids' },
   { id: 'watchlist', label: 'Minha Lista', mobileLabel: 'Lista', icon: Bookmark },
   { id: 'rated', label: 'Avaliados', mobileLabel: 'Avaliados', icon: Star },
   { id: 'downloads', label: 'Downloads', mobileLabel: 'Offline', icon: Download },
@@ -226,16 +245,47 @@ export function Navigation({
                 <motion.span
                   layoutId="activeNav"
                   transition={NAV_SPRING}
-                  className="absolute inset-0 rounded-xl bg-[var(--ph-hover)] ring-1 ring-[var(--ph-border)]"
+                  className={`absolute inset-0 rounded-xl ring-1 ${
+                    item.accent === 'anime'
+                      ? 'bg-gradient-to-r from-purple-500/20 via-fuchsia-500/15 to-cyan-500/15 ring-fuchsia-400/35'
+                      : item.accent === 'kids'
+                        ? 'bg-gradient-to-r from-sky-400/20 via-teal-400/15 to-amber-400/15 ring-sky-400/35'
+                        : 'bg-[var(--ph-hover)] ring-[var(--ph-border)]'
+                  }`}
                 />
               )}
 
               <span className="relative z-10 flex items-center gap-3">
-                <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={isActive ? 2 : 1.75} />
+                <Icon
+                  className={`h-[18px] w-[18px] shrink-0 ${
+                    item.accent === 'anime'
+                      ? isActive
+                        ? 'text-fuchsia-300'
+                        : 'text-fuchsia-400/80'
+                      : item.accent === 'kids'
+                        ? isActive
+                          ? 'text-sky-300'
+                          : 'text-sky-400/80'
+                        : ''
+                  }`}
+                  strokeWidth={isActive ? 2 : 1.75}
+                />
                 {!collapsed && <span>{item.label}</span>}
               </span>
 
-              {!collapsed && count > 0 && (
+              {!collapsed && item.badge && (
+                <span
+                  className={`relative z-10 rounded-md px-1.5 py-0.5 text-[10px] font-semibold tracking-wide ${
+                    item.accent === 'anime'
+                      ? 'bg-fuchsia-500/15 text-fuchsia-300 ring-1 ring-fuchsia-400/25'
+                      : 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-400/25'
+                  }`}
+                >
+                  {item.badge}
+                </span>
+              )}
+
+              {!collapsed && !item.badge && count > 0 && (
                 <span className="relative z-10 rounded-md bg-[var(--ph-hover)] px-1.5 py-0.5 text-[11px] text-[var(--ph-text-muted)] tabular-nums">
                   {count}
                 </span>

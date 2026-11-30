@@ -10,7 +10,18 @@ const FALLBACK_PALETTE = [
   '224, 146, 98',
 ];
 
+const MAX_COLOR_CACHE_ENTRIES = 500;
 const colorCache = new Map<string, string>();
+
+function setCachedColor(key: string, rgb: string): void {
+  if (colorCache.has(key)) {
+    colorCache.delete(key);
+  } else if (colorCache.size >= MAX_COLOR_CACHE_ENTRIES) {
+    const oldestKey = colorCache.keys().next().value;
+    if (oldestKey !== undefined) colorCache.delete(oldestKey);
+  }
+  colorCache.set(key, rgb);
+}
 
 function hashFallbackRgb(seed: string): string {
   let hash = 0;
@@ -34,7 +45,7 @@ export function extractDominantRgb(imageUrl: string | null | undefined): Promise
     img.decoding = 'async';
 
     const finish = (rgb: string) => {
-      colorCache.set(imageUrl, rgb);
+      setCachedColor(imageUrl, rgb);
       resolve(rgb);
     };
 

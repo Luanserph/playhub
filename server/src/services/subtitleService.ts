@@ -60,8 +60,21 @@ const WYZIE_TIMEOUT_MS = 5000;
 const TRANSLATE_BATCH_SIZE = 40;
 const PUBLIC_TRANSLATE_SEPARATOR = '\n⟪§⟫\n';
 
+const MAX_SUBTITLE_CACHE_ENTRIES = 300;
+const MAX_SUBTITLE_TRACK_REGISTRY = 500;
+
 const subtitleCache = new Map<string, SubtitleCacheEntry>();
 const subtitleTrackRegistry = new Map<string, RegisteredSubtitleTrack>();
+
+function setCappedMap<K, V>(map: Map<K, V>, key: K, value: V, maxSize: number): void {
+  if (map.has(key)) {
+    map.delete(key);
+  } else if (map.size >= maxSize) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) map.delete(oldestKey);
+  }
+  map.set(key, value);
+}
 
 const BRAZIL_REGEX = /\b(pob|pt[-_]?br|brazil|brazilian|brasil|brasileiro|brasileira)\b/i;
 const PORTUGAL_REGEX = /\b(pt[-_]?pt|portugal|european\s*portuguese)\b/i;
@@ -649,10 +662,15 @@ export async function resolveSubtitle(
     const id = `${baseTrackKey}-${langTag.toLowerCase().replace(/\s+/g, '-')}-${idx}`;
     const releaseName = extractReleaseName(track, idx);
     const sourceLabel = track.source === 'Wyzie' ? 'Wyzie' : 'OpenSubtitles';
-    subtitleTrackRegistry.set(id, {
-      sourceUrl: track.url,
-      ...(preloadedVtt ? { vtt: preloadedVtt } : {}),
-    });
+    setCappedMap(
+      subtitleTrackRegistry,
+      id,
+      {
+        sourceUrl: track.url,
+        ...(preloadedVtt ? { vtt: preloadedVtt } : {}),
+      },
+      MAX_SUBTITLE_TRACK_REGISTRY
+    );
     const labelMap: Record<SubtitleLangTag, string> = {
       'PT-BR': `Português (Brasil) #${idx + 1}`,
       'PT-PT': `Português (Portugal) #${idx + 1}`,
@@ -726,7 +744,7 @@ export async function resolveSubtitle(
 
   if (translatedOptionVtt && options.length < 12) {
     const aiId = `${baseTrackKey}-ia-pt-br`;
-    subtitleTrackRegistry.set(aiId, { vtt: translatedOptionVtt });
+    setCappedMap(subtitleTrackRegistry, aiId, { vtt: translatedOptionVtt }, MAX_SUBTITLE_TRACK_REGISTRY);
     options.push({
       id: aiId,
       label: 'Português (Brasil · Tradução IA)',
@@ -737,10 +755,15 @@ export async function resolveSubtitle(
   } else if (isPtBrTarget && autoTranslate && !translatedOptionVtt && enTracks[0]?.url && options.length < 12) {
     // Oferece opção sob demanda de tradução IA para PT-BR
     const aiId = `${baseTrackKey}-ia-pt-br`;
-    subtitleTrackRegistry.set(aiId, {
-      sourceUrl: enTracks[0].url,
-      translateTarget: { lang: 'pt-BR', iso2: 'pt' },
-    });
+    setCappedMap(
+      subtitleTrackRegistry,
+      aiId,
+      {
+        sourceUrl: enTracks[0].url,
+        translateTarget: { lang: 'pt-BR', iso2: 'pt' },
+      },
+      MAX_SUBTITLE_TRACK_REGISTRY
+    );
     options.push({
       id: aiId,
       label: 'Português (Brasil · Tradução IA)',
@@ -768,6 +791,6 @@ export async function resolveSubtitle(
     createdAt: Date.now(),
   };
 
-  subtitleCache.set(cacheKey, entry);
+  setCappedMap(subtitleCache, cacheKey, entry, MAX_SUBTITLE_CACHE_ENTRIES);
   return entry;
 }

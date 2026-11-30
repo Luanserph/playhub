@@ -290,6 +290,11 @@ export interface DiscoverParams {
     type: MediaType;
     page?: number;
     genreId?: number | null;
+    withGenres?: string;
+    withoutGenres?: string;
+    originalLanguage?: string;
+    certificationCountry?: string;
+    certificationLte?: string;
     sortBy?: DiscoverSortBy;
     year?: YearFilter;
     releaseDateLte?: string | null;
@@ -658,6 +663,11 @@ export async function discoverMedia(params: DiscoverParams): Promise<PaginatedMe
         type,
         page = 1,
         genreId,
+        withGenres,
+        withoutGenres,
+        originalLanguage,
+        certificationCountry,
+        certificationLte,
         sortBy = 'popularity.desc',
         year = 'all',
         releaseDateLte,
@@ -677,8 +687,31 @@ export async function discoverMedia(params: DiscoverParams): Promise<PaginatedMe
         include_adult: 'false',
     };
 
-    if (genreId) {
+    if (withGenres && withGenres.trim()) {
+        const trimmed = withGenres.trim();
+        if (genreId && !trimmed.split(/[,|]/).includes(String(genreId))) {
+            query.with_genres = `${trimmed},${genreId}`;
+        } else {
+            query.with_genres = trimmed;
+        }
+    } else if (genreId) {
         query.with_genres = String(genreId);
+    }
+
+    if (withoutGenres && withoutGenres.trim()) {
+        query.without_genres = withoutGenres.trim();
+    }
+
+    if (originalLanguage && originalLanguage.trim()) {
+        query.with_original_language = originalLanguage.trim();
+    }
+
+    if (certificationCountry && certificationCountry.trim()) {
+        query.certification_country = certificationCountry.trim();
+    }
+
+    if (certificationLte && certificationLte.trim()) {
+        query['certification.lte'] = certificationLte.trim();
     }
 
     if (effectiveSortBy === 'vote_average.desc') {

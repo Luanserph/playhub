@@ -1,19 +1,47 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bookmark, Download, Film, HelpCircle, Loader2, Play, Search, Settings, Star, X } from 'lucide-react';
+import {
+  Bookmark,
+  Download,
+  Film,
+  HelpCircle,
+  Loader2,
+  Play,
+  Search,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  X,
+} from 'lucide-react';
 import { AmbientShowcase } from './components/AmbientShowcase';
 import { CatalogBrowser } from './components/CatalogBrowser';
 import { CommandSearch } from './components/CommandSearch';
 import { ContinueWatchingRow } from './components/ContinueWatchingRow';
-import { DetailsModal } from './components/DetailsModal';
-import { DownloadsView } from './components/DownloadsView';
 import { HeroSection } from './components/HeroSection';
 import { MediaCard } from './components/MediaCard';
 import { MediaRow } from './components/MediaRow';
 import { Navigation, type NavTab } from './components/Navigation';
 import { OnboardingGuide } from './components/OnboardingGuide';
-import { SettingsModal } from './components/SettingsModal';
-import { VideoPlayer } from './components/VideoPlayer';
+
+const AnimeHub = lazy(() =>
+  import('./components/AnimeHub').then((m) => ({ default: m.AnimeHub })),
+);
+const DetailsModal = lazy(() =>
+  import('./components/DetailsModal').then((m) => ({ default: m.DetailsModal })),
+);
+const DownloadsView = lazy(() =>
+  import('./components/DownloadsView').then((m) => ({ default: m.DownloadsView })),
+);
+const KidsHub = lazy(() =>
+  import('./components/KidsHub').then((m) => ({ default: m.KidsHub })),
+);
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })),
+);
+const VideoPlayer = lazy(() =>
+  import('./components/VideoPlayer').then((m) => ({ default: m.VideoPlayer })),
+);
 import { useIsDesktop } from './hooks/useIsDesktop';
 import {
   deleteDownloadJob,
@@ -662,46 +690,99 @@ export default function App() {
         transition={{ type: 'spring', stiffness: 340, damping: 32 }}
         className="min-h-screen pb-28 md:pb-16"
       >
-        {/* Topbar minimalista no Mobile (logo + busca + configurações) */}
+        {/* Topbar minimalista no Mobile (logo + ações + barra discreta de Hubs) */}
         {!isDesktop && (
-          <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[var(--ph-border)] bg-[var(--ph-topbar)] px-5 py-3.5 pt-[calc(var(--safe-top)+12px)] backdrop-blur-xl">
-            <button
-              type="button"
-              onClick={() => handleTabChange('home')}
-              className="flex items-center gap-2.5"
-            >
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--ph-btn-primary-bg)] text-[var(--ph-btn-primary-fg)]">
-                <Play className="h-3 w-3 translate-x-[0.5px] fill-current" />
-              </span>
-              <span className="text-[15px] font-semibold tracking-tight text-[var(--ph-text)]">
-                PlayHub
-              </span>
-            </button>
+          <header className="sticky top-0 z-30 border-b border-[var(--ph-border)] bg-[var(--ph-topbar)] px-4 pb-2.5 pt-[calc(var(--safe-top)+10px)] backdrop-blur-xl">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => handleTabChange('home')}
+                className="flex items-center gap-2.5"
+              >
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--ph-btn-primary-bg)] text-[var(--ph-btn-primary-fg)]">
+                  <Play className="h-3 w-3 translate-x-[0.5px] fill-current" />
+                </span>
+                <span className="text-[15px] font-semibold tracking-tight text-[var(--ph-text)]">
+                  PlayHub
+                </span>
+              </button>
 
-            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen(true)}
+                  aria-label="Abrir busca"
+                  className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--ph-border)] bg-[var(--ph-surface)] text-[var(--ph-text-muted)] transition-colors hover:text-[var(--ph-text)]"
+                >
+                  <Search className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGuideOpen(true)}
+                  aria-label="Abrir tutorial"
+                  className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--ph-border)] bg-[var(--ph-surface)] text-[var(--ph-text-muted)] transition-colors hover:text-[var(--ph-text)]"
+                >
+                  <HelpCircle className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(true)}
+                  aria-label="Abrir configurações"
+                  className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--ph-border)] bg-[var(--ph-surface)] text-[var(--ph-text-muted)] transition-colors hover:text-[var(--ph-text)]"
+                >
+                  <Settings className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Barra horizontal discreta de Hubs (Início · Animes · Kids) */}
+            <div
+              role="tablist"
+              aria-label="Hubs temáticos"
+              className="no-scrollbar mt-2.5 flex items-center gap-1.5 overflow-x-auto"
+            >
               <button
                 type="button"
-                onClick={() => setSearchOpen(true)}
-                aria-label="Abrir busca"
-                className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--ph-border)] bg-[var(--ph-surface)] text-[var(--ph-text-muted)] transition-colors hover:text-[var(--ph-text)]"
+                role="tab"
+                aria-selected={activeTab === 'home'}
+                onClick={() => handleTabChange('home')}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition-all ${
+                  activeTab === 'home'
+                    ? 'border-white/20 bg-white/15 text-[var(--ph-text)] shadow-sm'
+                    : 'border-[var(--ph-border)] bg-[var(--ph-surface)]/65 text-[var(--ph-text-muted)] hover:text-[var(--ph-text)]'
+                }`}
               >
-                <Search className="h-4 w-4" />
+                Início
               </button>
+
               <button
                 type="button"
-                onClick={() => setGuideOpen(true)}
-                aria-label="Abrir tutorial"
-                className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--ph-border)] bg-[var(--ph-surface)] text-[var(--ph-text-muted)] transition-colors hover:text-[var(--ph-text)]"
+                role="tab"
+                aria-selected={activeTab === 'anime'}
+                onClick={() => handleTabChange('anime')}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition-all ${
+                  activeTab === 'anime'
+                    ? 'border-fuchsia-400/45 bg-gradient-to-r from-purple-500/30 via-fuchsia-500/25 to-cyan-500/25 text-fuchsia-100 shadow-sm shadow-fuchsia-500/15'
+                    : 'border-[var(--ph-border)] bg-[var(--ph-surface)]/65 text-[var(--ph-text-muted)] hover:border-fuchsia-400/30 hover:text-[var(--ph-text)]'
+                }`}
               >
-                <HelpCircle className="h-4 w-4" />
+                <Sparkles className="h-3 w-3 text-fuchsia-300" />
+                Animes
               </button>
+
               <button
                 type="button"
-                onClick={() => setSettingsOpen(true)}
-                aria-label="Abrir configurações"
-                className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--ph-border)] bg-[var(--ph-surface)] text-[var(--ph-text-muted)] transition-colors hover:text-[var(--ph-text)]"
+                role="tab"
+                aria-selected={activeTab === 'kids'}
+                onClick={() => handleTabChange('kids')}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition-all ${
+                  activeTab === 'kids'
+                    ? 'border-sky-300/45 bg-gradient-to-r from-sky-400/30 via-teal-400/25 to-amber-400/25 text-sky-100 shadow-sm shadow-sky-500/15'
+                    : 'border-[var(--ph-border)] bg-[var(--ph-surface)]/65 text-[var(--ph-text-muted)] hover:border-sky-400/30 hover:text-[var(--ph-text)]'
+                }`}
               >
-                <Settings className="h-4 w-4" />
+                <ShieldCheck className="h-3 w-3 text-sky-300" />
+                Kids
               </button>
             </div>
           </header>
@@ -848,6 +929,42 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'anime' && (
+            <Suspense
+              key={`tab-anime-${languageConfig.tmdbLang}`}
+              fallback={
+                <div className="h-[60vh] w-full animate-pulse bg-[var(--ph-surface)]" />
+              }
+            >
+              <AnimeHub
+                tmdbLang={languageConfig.tmdbLang}
+                ratings={ratings}
+                watchlistKeys={watchlistKeys}
+                onToggleWatchlist={toggleWatchlist}
+                onSelect={handleSelectItem}
+                onPlay={handlePlay}
+              />
+            </Suspense>
+          )}
+
+          {activeTab === 'kids' && (
+            <Suspense
+              key={`tab-kids-${languageConfig.tmdbLang}`}
+              fallback={
+                <div className="h-[58vh] w-full animate-pulse bg-[var(--ph-surface)]" />
+              }
+            >
+              <KidsHub
+                tmdbLang={languageConfig.tmdbLang}
+                ratings={ratings}
+                watchlistKeys={watchlistKeys}
+                onToggleWatchlist={toggleWatchlist}
+                onSelect={handleSelectItem}
+                onPlay={handlePlay}
+              />
+            </Suspense>
+          )}
+
           {activeTab === 'watchlist' && (
             <motion.section
               key="tab-watchlist"
@@ -973,15 +1090,21 @@ export default function App() {
                 count={downloads.length}
               />
 
-              <DownloadsView
-                downloads={downloads}
-                downloadDir={preferences.downloadDir || resolvedDownloadDir}
-                onPause={handlePauseDownload}
-                onResume={handleResumeDownload}
-                onDelete={handleDeleteDownload}
-                onPlayOffline={handlePlayOffline}
-                onOpenSettings={() => setSettingsOpen(true)}
-              />
+              <Suspense
+                fallback={
+                  <div className="h-48 animate-pulse rounded-2xl border border-[var(--ph-border)] bg-[var(--ph-surface)]" />
+                }
+              >
+                <DownloadsView
+                  downloads={downloads}
+                  downloadDir={preferences.downloadDir || resolvedDownloadDir}
+                  onPause={handlePauseDownload}
+                  onResume={handleResumeDownload}
+                  onDelete={handleDeleteDownload}
+                  onPlayOffline={handlePlayOffline}
+                  onOpenSettings={() => setSettingsOpen(true)}
+                />
+              </Suspense>
             </motion.section>
           )}
         </AnimatePresence>
@@ -995,60 +1118,68 @@ export default function App() {
       />
 
       {/* Configurações (TMDB + Tema + Idioma + Reprodução + Fontes/Add-ons + Backup) */}
-      <SettingsModal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        tmdbApiKey={tmdbApiKey}
-        onSaveTmdbKey={handleSaveTmdbKey}
-        onOpenGuide={() => setGuideOpen(true)}
-        preferences={preferences}
-        addons={addons}
-        addonListUrls={addonListUrls}
-        onAddAddon={addAddon}
-        onInstallDirectoryAddon={installDirectoryAddon}
-        onRemoveAddon={removeAddon}
-        onAddAddonListUrl={addAddonListUrl}
-        onRemoveAddonListUrl={removeAddonListUrl}
-        onSyncAddonLists={syncAddonListsNow}
-        onChangeTheme={setTheme}
-        onChangeLanguage={setLanguage}
-        onChangePlayback={updatePlaybackPreference}
-        onChangeSource={updateSourcePreference}
-        resolvedDownloadDir={resolvedDownloadDir}
-        onChangeDownloadDir={(dir) => {
-          setDownloadDir(dir);
-          window.setTimeout(() => void refreshDownloads(), 700);
-        }}
-        onChangeAmbientShowcase={setAmbientShowcaseEnabled}
-        onLaunchAmbientShowcase={() => setAmbientOpen(true)}
-        onExportBackup={exportBackupJson}
-        onImportBackup={importBackupJson}
-        appVersion={appVersion}
-        availableUpdateVersion={availableUpdate?.version ?? null}
-        checkingUpdate={checkingUpdate}
-        installingUpdate={installingUpdate}
-        updateProgress={updateProgress}
-        updateStatusText={updateStatusText}
-        onCheckForUpdate={handleCheckForUpdate}
-        onInstallUpdate={handleInstallUpdate}
-      />
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsModal
+            open={settingsOpen}
+            onClose={() => setSettingsOpen(false)}
+            tmdbApiKey={tmdbApiKey}
+            onSaveTmdbKey={handleSaveTmdbKey}
+            onOpenGuide={() => setGuideOpen(true)}
+            preferences={preferences}
+            addons={addons}
+            addonListUrls={addonListUrls}
+            onAddAddon={addAddon}
+            onInstallDirectoryAddon={installDirectoryAddon}
+            onRemoveAddon={removeAddon}
+            onAddAddonListUrl={addAddonListUrl}
+            onRemoveAddonListUrl={removeAddonListUrl}
+            onSyncAddonLists={syncAddonListsNow}
+            onChangeTheme={setTheme}
+            onChangeLanguage={setLanguage}
+            onChangePlayback={updatePlaybackPreference}
+            onChangeSource={updateSourcePreference}
+            resolvedDownloadDir={resolvedDownloadDir}
+            onChangeDownloadDir={(dir) => {
+              setDownloadDir(dir);
+              window.setTimeout(() => void refreshDownloads(), 700);
+            }}
+            onChangeAmbientShowcase={setAmbientShowcaseEnabled}
+            onLaunchAmbientShowcase={() => setAmbientOpen(true)}
+            onExportBackup={exportBackupJson}
+            onImportBackup={importBackupJson}
+            appVersion={appVersion}
+            availableUpdateVersion={availableUpdate?.version ?? null}
+            checkingUpdate={checkingUpdate}
+            installingUpdate={installingUpdate}
+            updateProgress={updateProgress}
+            updateStatusText={updateStatusText}
+            onCheckForUpdate={handleCheckForUpdate}
+            onInstallUpdate={handleInstallUpdate}
+          />
+        </Suspense>
+      )}
 
       {/* Painel Cinematográfico de Detalhes */}
-      <DetailsModal
-        item={selected}
-        userRating={selected ? ratings[getMediaKey(selected)] : 0}
-        inWatchlist={selected ? watchlistKeys.has(getMediaKey(selected)) : false}
-        onToggleWatchlist={toggleWatchlist}
-        onRate={setRating}
-        onClose={() => setSelected(null)}
-        onPlay={handlePlay}
-        onSelectRelated={handleSelectItem}
-        downloads={downloads}
-        addons={addonUrls}
-        sourcePreferences={preferences.sources}
-        languageConfig={languageConfig}
-        onStartDownload={handleStartDownload}
-      />
+      {selected && (
+        <Suspense fallback={null}>
+          <DetailsModal
+            item={selected}
+            userRating={selected ? ratings[getMediaKey(selected)] : 0}
+            inWatchlist={selected ? watchlistKeys.has(getMediaKey(selected)) : false}
+            onToggleWatchlist={toggleWatchlist}
+            onRate={setRating}
+            onClose={() => setSelected(null)}
+            onPlay={handlePlay}
+            onSelectRelated={handleSelectItem}
+            downloads={downloads}
+            addons={addonUrls}
+            sourcePreferences={preferences.sources}
+            languageConfig={languageConfig}
+            onStartDownload={handleStartDownload}
+          />
+        </Suspense>
+      )}
 
       {/* Tutorial / Onboarding Interativo */}
       <OnboardingGuide
@@ -1146,28 +1277,36 @@ export default function App() {
       {/* Player de Vídeo Editorial em Tela Cheia */}
       <AnimatePresence>
         {activeSession && (
-          <VideoPlayer
-            key={`${activeSession.req.imdbId}-${activeSession.req.season ?? 0}-${activeSession.req.episode ?? 0}`}
-            item={activeSession.item}
-            request={activeSession.req}
-            addons={addonUrls}
-            preferences={preferences.playback}
-            sourcePreferences={preferences.sources}
-            languageConfig={languageConfig}
-            initialTimeSeconds={activeSession.initialTimeSeconds}
-            initialProgressPercent={activeSession.initialProgressPercent}
-            onClose={() => setActiveSession(null)}
-            onOpenSettings={() => {
-              setActiveSession(null);
-              setSettingsOpen(true);
-            }}
-            onSaveProgress={handleSaveProgress}
-            onChangeSubtitleSize={(size) => updatePlaybackPreference('subtitleSize', size)}
-            onStartDownload={handleStartDownload}
-            onNextEpisode={
-              activeSession.req.type === 'tv' ? handleNextEpisode : undefined
+          <Suspense
+            fallback={
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black text-xs text-white/70">
+                Carregando player...
+              </div>
             }
-          />
+          >
+            <VideoPlayer
+              key={`${activeSession.req.imdbId}-${activeSession.req.season ?? 0}-${activeSession.req.episode ?? 0}`}
+              item={activeSession.item}
+              request={activeSession.req}
+              addons={addonUrls}
+              preferences={preferences.playback}
+              sourcePreferences={preferences.sources}
+              languageConfig={languageConfig}
+              initialTimeSeconds={activeSession.initialTimeSeconds}
+              initialProgressPercent={activeSession.initialProgressPercent}
+              onClose={() => setActiveSession(null)}
+              onOpenSettings={() => {
+                setActiveSession(null);
+                setSettingsOpen(true);
+              }}
+              onSaveProgress={handleSaveProgress}
+              onChangeSubtitleSize={(size) => updatePlaybackPreference('subtitleSize', size)}
+              onStartDownload={handleStartDownload}
+              onNextEpisode={
+                activeSession.req.type === 'tv' ? handleNextEpisode : undefined
+              }
+            />
+          </Suspense>
         )}
       </AnimatePresence>
     </div>
