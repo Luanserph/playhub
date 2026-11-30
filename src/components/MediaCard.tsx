@@ -56,8 +56,8 @@ export function MediaCard({
         opacity: { duration: 0.28, delay: Math.min(index * 0.03, 0.24) },
         y: { ...CARD_SPRING, delay: Math.min(index * 0.03, 0.24) },
       }}
-      whileHover={{ y: -5, transition: CARD_SPRING }}
-      className={`group relative isolate flex cursor-pointer flex-col overflow-visible text-left focus:outline-none ${className}`}
+      whileHover={{ y: -6, transition: CARD_SPRING }}
+      className={`group relative isolate flex cursor-pointer flex-col overflow-visible text-left transition-all duration-300 hover:-translate-y-1.5 hover:scale-[1.02] active:scale-[0.98] focus:outline-none ${className}`}
     >
       {/* Wrapper com Ambilight Editorial sutil atrás do pôster */}
       <div className="relative overflow-visible">
@@ -73,7 +73,7 @@ export function MediaCard({
         )}
 
         {/* Pôster 2:3 */}
-        <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-[var(--ph-surface)] ring-1 ring-[var(--ph-border)] transition-[box-shadow,ring-color] duration-300 group-hover:ring-[var(--ph-border-strong)] group-focus-visible:ring-2 group-focus-visible:ring-[var(--ph-text)]">
+        <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl border border-[var(--ph-border)] bg-[var(--ph-surface)] transition-all duration-300 group-hover:border-white/25 group-hover:shadow-xl group-hover:shadow-black/40 group-focus-visible:ring-2 group-focus-visible:ring-[var(--ph-text)]">
         {posterUrl && !imgFailed ? (
           <img
             src={posterUrl}
@@ -81,7 +81,7 @@ export function MediaCard({
             loading="lazy"
             draggable={false}
             onError={(e) => handleTmdbImageError(e, item.poster_path, 'w500', () => setImgFailed(true))}
-            className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+            className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
           />
         ) : (
           <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[var(--ph-surface-2)] text-[var(--ph-text-muted)]">

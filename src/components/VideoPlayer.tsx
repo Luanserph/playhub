@@ -27,6 +27,12 @@ import {
 } from 'lucide-react';
 import { EmbedSubtitleOverlay } from './EmbedSubtitleOverlay';
 import { API_BASE_URL, getApiBaseUrl, hasBackendServer } from '../services/api';
+import {
+  isAndroidWebViewCompatibleFile,
+  startNativeTorrentStream,
+  stopNativeTorrentStream,
+  type NativeTorrentStreamInfo,
+} from '../services/nativeTorrent';
 import { isAndroid, isTouchDevice } from '../services/platform';
 import { NeuralDubbingController } from '../services/neuralDubbing';
 import { openExternalUrl } from '../utils/externalLink';
@@ -174,6 +180,7 @@ export function VideoPlayer({
   const localBlobUrlsRef = useRef<string[]>([]);
   const osdTimerRef = useRef<number | null>(null);
   const userPickedSubRef = useRef(false);
+  const closedByPopStateRef = useRef(false);
 
   const isOfflinePlayback = Boolean(request.offlineDownloadId);
   const isAndroidStandalone = isAndroid() && !hasBackendServer();
@@ -207,6 +214,10 @@ export function VideoPlayer({
   const [technicalDetail, setTechnicalDetail] = useState<string | null>(null);
   const [possibleShieldsBlock, setPossibleShieldsBlock] = useState(false);
   const [torrentStatus, setTorrentStatus] = useState<TorrentStatusInfo | null>(null);
+  const [nativeTorrentInfo, setNativeTorrentInfo] = useState<NativeTorrentStreamInfo | null>(null);
+  const [nativeTorrentLoading, setNativeTorrentLoading] = useState(false);
+  const [nativeTorrentError, setNativeTorrentError] = useState<string | null>(null);
+  const [nativeTorrentNeedsExternalVlc, setNativeTorrentNeedsExternalVlc] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   // Estado de reprodução
@@ -301,15 +312,30 @@ export function VideoPlayer({
     }
   };
 
-  const directHttpExternalUrl = activeStream
-    ? activeStream.sourceType === 'torrent' && activeStream.infoHash
-      ? hasBackendServer()
-        ? sanitizeExternalHttpUrl(
-            `${getApiBaseUrl() || API_BASE_URL}/api/torrent-raw/${encodeURIComponent(activeStream.infoHash)}/${encodeURIComponent(String(activeStream.fileIdx ?? 'auto'))}`
-          )
+  const activeMagnetForNativeAndroid =
+    isAndroidStandalone &&
+    playerMode === 'native' &&
+    !isOfflinePlayback &&
+    activeStream &&
+    (activeStream.sourceType === 'torrent' || activeStream.url.startsWith('magnet:'))
+      ? activeStream.url.startsWith('magnet:')
+        ? activeStream.url
+        : activeStream.infoHash
+          ? `magnet:?xt=urn:btih:${activeStream.infoHash}&dn=${encodeURIComponent(request.title)}`
+          : null
+      : null;
+
+  const directHttpExternalUrl = nativeTorrentInfo?.url
+    ? nativeTorrentInfo.url
+    : activeStream
+      ? activeStream.sourceType === 'torrent' && activeStream.infoHash
+        ? hasBackendServer()
+          ? sanitizeExternalHttpUrl(
+              `${getApiBaseUrl() || API_BASE_URL}/api/torrent-raw/${encodeURIComponent(activeStream.infoHash)}/${encodeURIComponent(String(activeStream.fileIdx ?? 'auto'))}`
+            )
+          : sanitizeExternalHttpUrl(activeStream.url)
         : sanitizeExternalHttpUrl(activeStream.url)
-      : sanitizeExternalHttpUrl(activeStream.url)
-    : null;
+      : null;
 
   const externalStreamUrl = activeStream
     ? directHttpExternalUrl ??
@@ -330,12 +356,12 @@ export function VideoPlayer({
     isAndroidStandalone &&
     playerMode === 'native' &&
     Boolean(activeStream) &&
-    (activeStream.sourceType === 'torrent' ||
-      activeStream.url.startsWith('magnet:') ||
-      /\.(mkv|avi)(\?|$)/i.test(activeStream.url) ||
-      /\b(hevc|x265|h265|10bit)\b/i.test(
-        `${activeStream.name} ${activeStream.title} ${activeStream.releaseTitle ?? ''}`
-      ));
+    (nativeTorrentNeedsExternalVlc ||
+      (!activeMagnetForNativeAndroid &&
+        (/\.(mkv|avi)(\?|$)/i.test(activeStream.url) ||
+          /\b(hevc|x265|h265|10bit)\b/i.test(
+            `${activeStream.name} ${activeStream.title} ${activeStream.releaseTitle ?? ''}`
+          ))));
 
   const aiDubbingActive =
     playerMode === 'native' &&
@@ -365,6 +391,11 @@ export function VideoPlayer({
       if (nextMode === 'embed') {
         videoRef.current?.pause();
         dubbingRef.current?.stop();
+        void stopNativeTorrentStream();
+        setNativeTorrentInfo(null);
+        setNativeTorrentLoading(false);
+        setNativeTorrentError(null);
+        setNativeTorrentNeedsExternalVlc(false);
         setIsBuffering(false);
         setPlayerMode('embed');
         setPhase('ready');
@@ -531,12 +562,13 @@ export function VideoPlayer({
     }
   }, [effectiveSubtitleUrl, request.title]);
 
-  // Bloqueia scroll do body enquanto o player está aberto
+  // Bloqueia scroll do body e garante encerramento da sessão BitTorrent nativa ao desmontar
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = prevOverflow;
+      void stopNativeTorrentStream();
     };
   }, []);
 
@@ -558,11 +590,48 @@ export function VideoPlayer({
   const handleClose = useCallback(() => {
     flushProgress();
     dubbingRef.current?.stop();
+    void stopNativeTorrentStream();
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => {});
     }
     onClose();
   }, [flushProgress, onClose]);
+
+  // Intercepta o botão/gesto Voltar do Android (popstate) para fechar o player sem sair do app
+  useEffect(() => {
+    closedByPopStateRef.current = false;
+    try {
+      window.history.pushState({ playhubPlayer: true }, '');
+    } catch {
+      // ignora em ambientes sem History API
+    }
+
+    const onPopState = () => {
+      if (document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => {});
+        try {
+          window.history.pushState({ playhubPlayer: true }, '');
+        } catch {
+          // ignora
+        }
+        return;
+      }
+      closedByPopStateRef.current = true;
+      handleClose();
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      if (!closedByPopStateRef.current && window.history.state?.playhubPlayer) {
+        try {
+          window.history.back();
+        } catch {
+          // ignora
+        }
+      }
+    };
+  }, [handleClose]);
 
   // Salva progresso real a cada 10 segundos
   useEffect(() => {
@@ -742,12 +811,77 @@ export function VideoPlayer({
     reloadNonce,
   ]);
 
+  // 1b. Android Standalone: inicia streaming sequencial nativo em Rust (librqbit) para links magnet:
+  useEffect(() => {
+    if (!activeMagnetForNativeAndroid || phase === 'resolving' || phase === 'empty') {
+      setNativeTorrentInfo(null);
+      setNativeTorrentLoading(false);
+      setNativeTorrentError(null);
+      setNativeTorrentNeedsExternalVlc(false);
+      return;
+    }
+
+    let cancelled = false;
+    setNativeTorrentInfo(null);
+    setNativeTorrentError(null);
+    setNativeTorrentNeedsExternalVlc(false);
+    setNativeTorrentLoading(true);
+    setIsBuffering(true);
+    setStatusMessage('Conectando aos peers e iniciando buffer...');
+
+    void startNativeTorrentStream(activeMagnetForNativeAndroid)
+      .then((info) => {
+        if (cancelled) return;
+        setNativeTorrentInfo(info);
+        setNativeTorrentLoading(false);
+
+        const releaseHint = `${activeStream?.name ?? ''} ${activeStream?.title ?? ''} ${activeStream?.releaseTitle ?? ''}`;
+        const compatible = isAndroidWebViewCompatibleFile(
+          info.fileName,
+          info.contentType,
+          releaseHint
+        );
+
+        if (!compatible) {
+          setNativeTorrentNeedsExternalVlc(true);
+          setIsBuffering(false);
+          setPhase('ready');
+          setEmbedNotice(`Arquivo ${info.fileName} pronto — abrindo no VLC...`);
+          void openExternalUrl(info.url);
+        } else {
+          setNativeTorrentNeedsExternalVlc(false);
+          setStatusMessage(`Carregando ${info.fileName}...`);
+          setPhase('loading-stream');
+        }
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        setNativeTorrentLoading(false);
+        setNativeTorrentError(msg);
+        setIsBuffering(false);
+        setPhase('error');
+        setErrorMessage(`Falha ao iniciar streaming P2P local: ${msg}`);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeMagnetForNativeAndroid,
+    activeStream?.name,
+    activeStream?.title,
+    activeStream?.releaseTitle,
+    phase === 'resolving' || phase === 'empty',
+  ]);
+
   // 2. Carrega o stream ativo com reset completo do <video>, hls.js apenas para .m3u8 e tratamento claro de erros
   useEffect(() => {
     if (
       playerMode !== 'native' ||
       !activeStream ||
       isUnsupportedStandaloneSource ||
+      (activeMagnetForNativeAndroid && (!nativeTorrentInfo || nativeTorrentLoading)) ||
       phase === 'resolving' ||
       phase === 'empty' ||
       phase === 'error'
@@ -760,8 +894,13 @@ export function VideoPlayer({
     let cancelled = false;
     let started = false;
 
-    const isTorrent = activeStream.sourceType === 'torrent';
-    const baseUrl = useProxy ? activeStream.proxyUrl : activeStream.url;
+    const isNativeRustTorrent = Boolean(activeMagnetForNativeAndroid && nativeTorrentInfo);
+    const isTorrent = !isNativeRustTorrent && activeStream.sourceType === 'torrent';
+    const baseUrl = isNativeRustTorrent
+      ? nativeTorrentInfo!.url
+      : useProxy
+        ? activeStream.proxyUrl
+        : activeStream.url;
     const extraParams: string[] = [];
     if (isTorrent && forceTranscode) extraParams.push('transcode=1');
     if (isTorrent && (isTranscodedStream || forceTranscode) && seekOffset > 0) {
@@ -828,8 +967,8 @@ export function VideoPlayer({
       );
     };
 
-    // Timeout de 6s apenas para streams HTTP; torrents P2P têm timeout de 15s controlado pelo backend (504)
-    if (!isTorrent) {
+    // Timeout de 6s apenas para streams HTTP remotos; torrents P2P (backend ou Rust nativo) aguardam peers
+    if (!isTorrent && !isNativeRustTorrent) {
       startupTimerRef.current = window.setTimeout(() => {
         if (!started && !cancelled) {
           handleStreamFailure('Tempo esgotado ao conectar nesta fonte HTTP.');
@@ -886,6 +1025,21 @@ export function VideoPlayer({
     };
     const onVideoError = () => {
       const mediaErr = video.error;
+      // Fallback automático para VLC se o WebView Android rejeitar o codec do stream P2P local
+      if (
+        isNativeRustTorrent &&
+        nativeTorrentInfo &&
+        (mediaErr?.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED ||
+          mediaErr?.code === MediaError.MEDIA_ERR_DECODE)
+      ) {
+        setNativeTorrentNeedsExternalVlc(true);
+        setIsBuffering(false);
+        setPhase('ready');
+        setEmbedNotice('Codec incompatível com WebView — abrindo stream local no VLC...');
+        void openExternalUrl(nativeTorrentInfo.url);
+        return;
+      }
+
       // Retry automático único com &transcode=1 se o navegador rejeitar o codec de um torrent
       if (
         isTorrent &&
@@ -1028,6 +1182,10 @@ export function VideoPlayer({
     playerMode,
     activeStream,
     activeStreamIndex,
+    activeMagnetForNativeAndroid,
+    nativeTorrentInfo,
+    nativeTorrentLoading,
+    isUnsupportedStandaloneSource,
     useProxy,
     forceTranscode,
     isTranscodedStream,
@@ -1717,17 +1875,33 @@ export function VideoPlayer({
           </div>
         </div>
       )}
-      {/* Faixa invisível fixa no topo para reexibir a barra superior (inclusive sobre o iframe do Embed) */}
+      {/* Zona superior ampliada (h-12) para revelar a barra completa por 3s (inclusive sobre o iframe do Embed) */}
       {phase !== 'empty' && (
         <div
           onMouseEnter={scheduleControlsHide}
           onTouchStart={scheduleControlsHide}
           onClick={scheduleControlsHide}
-          style={{ top: 'var(--safe-top, 0px)' }}
-          className={`fixed left-0 right-0 z-40 h-6 ${
+          className={`fixed left-0 right-0 top-0 z-40 h-12 ${
             showTopBar ? 'pointer-events-none' : 'pointer-events-auto'
           }`}
         />
+      )}
+
+      {/* Botão flutuante discreto de retorno sempre acessível quando a barra superior estiver oculta */}
+      {phase !== 'empty' && !showTopBar && (
+        <button
+          type="button"
+          onClick={handleClose}
+          aria-label="Voltar ao catálogo"
+          style={{
+            top: 'calc(env(safe-area-inset-top, 12px) + 10px)',
+            left: '14px',
+          }}
+          className="fixed z-50 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/55 px-3 py-1.5 text-xs font-medium text-white opacity-55 shadow-lg backdrop-blur-md transition-all duration-200 hover:opacity-100 active:scale-95"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          <span>Voltar</span>
+        </button>
       )}
 
       {/* Mídia: Vídeo Nativo ou Embed (imdb.su) */}
@@ -1879,10 +2053,12 @@ export function VideoPlayer({
         )}
       </AnimatePresence>
 
-      {/* Loader Editorial (Pipeline automático / Buffering) */}
+      {/* Loader Editorial (Pipeline automático / Buffering / Motor BitTorrent nativo) */}
       <AnimatePresence>
         {(phase === 'resolving' ||
+          nativeTorrentLoading ||
           (playerMode === 'native' &&
+            !isUnsupportedStandaloneSource &&
             (phase === 'loading-stream' || (phase === 'ready' && isBuffering)))) && (
           <motion.div
             initial={{ opacity: 0 }}
@@ -1893,13 +2069,15 @@ export function VideoPlayer({
             <div className="flex max-w-md flex-col items-center gap-2.5 rounded-2xl border border-white/[0.08] bg-[#09090B]/90 px-6 py-5 text-center backdrop-blur-xl">
               <Loader2 className="h-6 w-6 animate-spin text-white" />
               <p className="text-sm font-medium text-[#FAFAFA]">
-                {activeStream?.sourceType === 'torrent' && phase !== 'resolving'
-                  ? `Conectando aos peers (${torrentStatus?.numPeers ?? 0} peers · ${Math.round(
-                      (torrentStatus?.downloadSpeed ?? 0) / 1024
-                    )} KB/s)...`
-                  : phase === 'ready'
-                    ? 'Carregando vídeo...'
-                    : statusMessage}
+                {nativeTorrentLoading
+                  ? 'Conectando aos peers e iniciando buffer...'
+                  : activeStream?.sourceType === 'torrent' && hasBackendServer() && phase !== 'resolving'
+                    ? `Conectando aos peers (${torrentStatus?.numPeers ?? 0} peers · ${Math.round(
+                        (torrentStatus?.downloadSpeed ?? 0) / 1024
+                      )} KB/s)...`
+                    : phase === 'ready'
+                      ? 'Carregando vídeo...'
+                      : statusMessage}
               </p>
               {activeStream && phase !== 'resolving' && (
                 <p className="max-w-xs truncate text-[11px] text-[#A1A1AA]">
@@ -1999,11 +2177,20 @@ export function VideoPlayer({
                 <Server className="h-5 w-5 text-[#FAFAFA]" />
               </div>
               <h2 className="mt-4 text-base font-semibold text-[#FAFAFA]">
-                Fonte P2P / MKV requer App Externo ou Servidor LAN
+                {nativeTorrentInfo
+                  ? 'Stream P2P pronto para o VLC'
+                  : 'Fonte MKV / HEVC requer App Externo ou Servidor LAN'}
               </h2>
               <p className="mt-1.5 text-sm leading-relaxed text-[#A1A1AA]">
-                No Android em modo standalone, torrents e arquivos MKV/HEVC não reproduzem direto no WebView. Escolha como deseja assistir:
+                {nativeTorrentInfo
+                  ? `O arquivo "${nativeTorrentInfo.fileName}" usa container/codec incompatível com o WebView Android, mas já está sendo servido localmente em HTTP. Abra no VLC enquanto o PlayHub mantém o buffer ativo:`
+                  : 'No Android em modo standalone, arquivos MKV/HEVC não reproduzem direto no WebView. Escolha como deseja assistir:'}
               </p>
+              {nativeTorrentError && (
+                <p className="mt-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-1.5 text-xs text-red-300">
+                  {nativeTorrentError}
+                </p>
+              )}
 
               <div className="mt-6 flex flex-col gap-2.5">
                 <button
@@ -2317,7 +2504,7 @@ export function VideoPlayer({
                         setActivePopover((prev) => (prev === 'external' ? null : 'external'));
                       }}
                       title="Abrir no VLC / MPV ou copiar link do stream"
-                      className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] font-medium backdrop-blur-md transition-colors ${
+                      className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] font-medium backdrop-blur-md transition-all duration-200 hover:scale-[1.03] active:scale-95 ${
                         activePopover === 'external'
                           ? 'border-white/25 bg-white text-zinc-950'
                           : 'border-white/15 bg-black/55 text-white/90 hover:bg-white/15 hover:text-white'

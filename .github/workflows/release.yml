@@ -41,6 +41,7 @@ jobs:
 
       - name: Download FFmpeg and FFprobe sidecars
         run: |
+          $ProgressPreference = 'SilentlyContinue'
           $ffmpegUrl = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
           $zipPath = "$env:RUNNER_TEMP\ffmpeg.zip"
           $extractDir = "$env:RUNNER_TEMP\ffmpeg-extract"
@@ -88,7 +89,7 @@ jobs:
             }
           }
 
-      - name: Build & Publish Draft Release (tag v*)
+      - name: Build & Publish Release (tag v*)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: tauri-apps/tauri-action@v0
         env:
@@ -115,8 +116,9 @@ jobs:
             1. Baixe o arquivo `PlayHub___VERSION___x64-setup.exe` em **Assets** abaixo.
             2. Execute o instalador (não exige permissão de administrador).
             3. Na primeira abertura, informe sua chave gratuita da API do TMDB no assistente inicial.
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
+          makeLatest: true
 
       - name: Build Windows NSIS installer (manual workflow_dispatch)
         if: github.event_name == 'workflow_dispatch'

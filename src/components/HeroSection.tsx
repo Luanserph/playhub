@@ -89,7 +89,14 @@ export function HeroSection({ items, onOpenDetails, onPlay }: HeroSectionProps) 
         )}
       </AnimatePresence>
 
-      {/* Gradientes cinematográficos mesclando ao fundo (Escuro Cinema ou Claro Editorial) */}
+      {/* Gradientes cinematográficos + respiração editorial sutil */}
+      <div
+        className="animate-hero-breathe pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(ellipse 80% 60% at 20% 80%, rgba(255,255,255,0.07) 0%, transparent 65%)',
+        }}
+      />
       <div
         className="pointer-events-none absolute inset-0"
         style={{
@@ -157,7 +164,7 @@ export function HeroSection({ items, onOpenDetails, onPlay }: HeroSectionProps) 
                   type="button"
                   onClick={handleQuickPlay}
                   disabled={resolvingPlay}
-                  className="inline-flex h-11 items-center gap-2.5 rounded-xl bg-[var(--ph-btn-primary-bg)] px-6 text-sm font-semibold text-[var(--ph-btn-primary-fg)] transition-colors hover:bg-[var(--ph-btn-primary-hover)] active:scale-[0.98] disabled:cursor-wait disabled:opacity-75"
+                  className="inline-flex h-11 items-center gap-2.5 rounded-xl bg-[var(--ph-btn-primary-bg)] px-6 text-sm font-semibold text-[var(--ph-btn-primary-fg)] transition-all duration-200 hover:scale-[1.02] hover:bg-[var(--ph-btn-primary-hover)] hover:shadow-lg hover:shadow-white/10 active:scale-[0.97] disabled:cursor-wait disabled:opacity-75"
                 >
                   {resolvingPlay ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -170,7 +177,7 @@ export function HeroSection({ items, onOpenDetails, onPlay }: HeroSectionProps) 
                 <button
                   type="button"
                   onClick={() => onOpenDetails(item)}
-                  className="inline-flex h-11 items-center gap-2 rounded-xl border border-[var(--ph-border)] bg-[var(--ph-btn-secondary-bg)] px-5 text-sm font-medium text-[var(--ph-text)] backdrop-blur-md transition-colors hover:bg-[var(--ph-btn-secondary-hover)] active:scale-[0.98]"
+                  className="inline-flex h-11 items-center gap-2 rounded-xl border border-[var(--ph-border)] bg-[var(--ph-btn-secondary-bg)] px-5 text-sm font-medium text-[var(--ph-text)] backdrop-blur-md transition-all duration-200 hover:scale-[1.02] hover:border-white/25 hover:bg-[var(--ph-btn-secondary-hover)] active:scale-[0.97]"
                 >
                   <Info className="h-4 w-4" />
                   <span>Mais Detalhes</span>

@@ -148,4 +148,5 @@ jobs:
         run: |
           APK_PATH=$(find . -maxdepth 5 -name "PlayHub-android-arm64.apk" | head -n 1)
           test -n "$APK_PATH"
+          gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 || gh release create "${GITHUB_REF_NAME}" --title "PlayHub ${GITHUB_REF_NAME}" --notes "Release ${GITHUB_REF_NAME}" --latest
           gh release upload "${GITHUB_REF_NAME}" "$APK_PATH" --clobber

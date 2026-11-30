@@ -1,3 +1,5 @@
+mod torrent_stream;
+
 #[cfg(desktop)]
 use std::fs::OpenOptions;
 #[cfg(desktop)]
@@ -100,7 +102,8 @@ fn stop_server_for_update(state: tauri::State<'_, ServerChild>) {
 pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_http::init())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        .manage(torrent_stream::TorrentStreamManager::new());
 
     #[cfg(desktop)]
     let builder = builder
@@ -108,7 +111,17 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(ServerChild(Mutex::new(None)))
-        .invoke_handler(tauri::generate_handler![stop_server_for_update]);
+        .invoke_handler(tauri::generate_handler![
+            stop_server_for_update,
+            torrent_stream::start_torrent_stream,
+            torrent_stream::stop_torrent_stream,
+        ]);
+
+    #[cfg(not(desktop))]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        torrent_stream::start_torrent_stream,
+        torrent_stream::stop_torrent_stream,
+    ]);
 
     builder
         .setup(|app| {
@@ -209,10 +222,12 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|_app_handle, _event| {
-            #[cfg(desktop)]
-            if let tauri::RunEvent::Exit = _event {
-                if let Ok(mut guard) = _app_handle.state::<ServerChild>().0.lock() {
+        .run(|app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                tauri::async_runtime::block_on(torrent_stream::cleanup_on_exit(app_handle));
+
+                #[cfg(desktop)]
+                if let Ok(mut guard) = app_handle.state::<ServerChild>().0.lock() {
                     if let Some(child) = guard.take() {
                         terminate_server_process(child);
                     }
