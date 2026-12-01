@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { EmbedSubtitleOverlay } from './EmbedSubtitleOverlay';
 import { API_BASE_URL, getApiBaseUrl, hasBackendServer } from '../services/api';
+import { getImageUrl } from '../services/tmdb';
 import {
   isAndroidWebViewCompatibleFile,
   startNativeTorrentStream,
@@ -615,21 +616,41 @@ export function VideoPlayer({
     onSaveProgress(item, request, pct, realPos, totalDur);
   }, [item, request, onSaveProgress, realDuration, isTranscoded, seekOffset]);
 
+  const flushProgressRef = useRef(flushProgress);
+  useEffect(() => {
+    flushProgressRef.current = flushProgress;
+  }, [flushProgress]);
+
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
   const handleClose = useCallback(() => {
-    flushProgress();
+    flushProgressRef.current();
     dubbingRef.current?.stop();
     void stopNativeTorrentStream();
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => {});
     }
-    onClose();
-  }, [flushProgress, onClose]);
+    onCloseRef.current();
+  }, []);
 
-  // Intercepta o botão/gesto Voltar do Android (popstate) para fechar o player sem sair do app
+  const handleCloseRef = useRef(handleClose);
+  useEffect(() => {
+    handleCloseRef.current = handleClose;
+  }, [handleClose]);
+
+  // Intercepta o botão/gesto Voltar (popstate) APENAS na montagem real do player (deps = [])
+  // para nunca disparar window.history.back() durante re-renders ou mudanças de phase/meta.
   useEffect(() => {
     closedByPopStateRef.current = false;
+    const historyToken = `ph-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    let pushed = false;
+
     try {
-      window.history.pushState({ playhubPlayer: true }, '');
+      window.history.pushState({ playhubPlayer: true, token: historyToken }, '');
+      pushed = true;
     } catch {
       // ignora em ambientes sem History API
     }
@@ -638,20 +659,25 @@ export function VideoPlayer({
       if (document.fullscreenElement) {
         void document.exitFullscreen().catch(() => {});
         try {
-          window.history.pushState({ playhubPlayer: true }, '');
+          window.history.pushState({ playhubPlayer: true, token: historyToken }, '');
         } catch {
           // ignora
         }
         return;
       }
       closedByPopStateRef.current = true;
-      handleClose();
+      handleCloseRef.current();
     };
 
     window.addEventListener('popstate', onPopState);
     return () => {
       window.removeEventListener('popstate', onPopState);
-      if (!closedByPopStateRef.current && window.history.state?.playhubPlayer) {
+      if (
+        pushed &&
+        !closedByPopStateRef.current &&
+        window.history.state?.playhubPlayer &&
+        window.history.state?.token === historyToken
+      ) {
         try {
           window.history.back();
         } catch {
@@ -659,7 +685,7 @@ export function VideoPlayer({
         }
       }
     };
-  }, [handleClose]);
+  }, []);
 
   // Salva progresso real a cada 10 segundos
   useEffect(() => {
@@ -905,6 +931,18 @@ export function VideoPlayer({
     };
   }, [activeMagnetForNativeAndroid, activeStreamReleaseHint, isResolvingOrEmpty, request.title]);
 
+  const isReadyToLoadStream = phase === 'loading-stream' || phase === 'ready';
+  const effectiveSeekStart = isTranscoded && seekOffset > 0 ? Math.floor(seekOffset) : 0;
+  const isTranscodedRef = useRef(isTranscoded);
+  useEffect(() => {
+    isTranscodedRef.current = isTranscoded;
+  }, [isTranscoded]);
+
+  const bufferBackdropUrl = useMemo(
+    () => getImageUrl(request.stillPath || item.backdrop_path || item.poster_path, 'w1280'),
+    [request.stillPath, item.backdrop_path, item.poster_path]
+  );
+
   // 2. Carrega o stream ativo com reset completo do <video>, hls.js apenas para .m3u8 e tratamento claro de erros
   useEffect(() => {
     if (
@@ -912,9 +950,7 @@ export function VideoPlayer({
       !activeStream ||
       isUnsupportedStandaloneSource ||
       (activeMagnetForNativeAndroid && (!nativeTorrentInfo || nativeTorrentLoading)) ||
-      phase === 'resolving' ||
-      phase === 'empty' ||
-      phase === 'error'
+      !isReadyToLoadStream
     ) {
       return;
     }
@@ -933,8 +969,8 @@ export function VideoPlayer({
         : activeStream.url;
     const extraParams: string[] = [];
     if (isTorrent && forceTranscode) extraParams.push('transcode=1');
-    if (isTorrent && (isTranscodedStream || forceTranscode) && seekOffset > 0) {
-      extraParams.push(`start=${Math.floor(seekOffset)}`);
+    if (isTorrent && effectiveSeekStart > 0) {
+      extraParams.push(`start=${effectiveSeekStart}`);
     }
     const effectiveUrl =
       extraParams.length > 0
@@ -1023,8 +1059,21 @@ export function VideoPlayer({
     const onWaiting = () => setIsBuffering(true);
     const onPause = () => {
       setIsPlaying(false);
-      flushProgress();
+      flushProgressRef.current();
       dubbingRef.current?.stop();
+    };
+    const onEnded = () => {
+      // Bloqueia disparo prematuro de onEnded em streams P2P / transcode sem duração válida
+      if (
+        !video.duration ||
+        !Number.isFinite(video.duration) ||
+        video.duration < 5 ||
+        video.currentTime < 2
+      ) {
+        return;
+      }
+      setIsPlaying(false);
+      flushProgressRef.current();
     };
     const onTimeUpdate = () => setCurrentTime(video.currentTime);
     const onLoadedMetadata = () => {
@@ -1032,7 +1081,7 @@ export function VideoPlayer({
         setDuration(video.duration);
       }
       if (
-        !isTranscoded &&
+        !isTranscodedRef.current &&
         !hasResumedRef.current &&
         Number.isFinite(video.duration) &&
         video.duration > 0
@@ -1111,6 +1160,7 @@ export function VideoPlayer({
     video.addEventListener('playing', onPlaying);
     video.addEventListener('waiting', onWaiting);
     video.addEventListener('pause', onPause);
+    video.addEventListener('ended', onEnded);
     video.addEventListener('timeupdate', onTimeUpdate);
     video.addEventListener('loadedmetadata', onLoadedMetadata);
     video.addEventListener('error', onVideoError);
@@ -1199,6 +1249,7 @@ export function VideoPlayer({
       video.removeEventListener('playing', onPlaying);
       video.removeEventListener('waiting', onWaiting);
       video.removeEventListener('pause', onPause);
+      video.removeEventListener('ended', onEnded);
       video.removeEventListener('timeupdate', onTimeUpdate);
       video.removeEventListener('loadedmetadata', onLoadedMetadata);
       video.removeEventListener('error', onVideoError);
@@ -1220,15 +1271,12 @@ export function VideoPlayer({
     isUnsupportedStandaloneSource,
     useProxy,
     forceTranscode,
-    isTranscodedStream,
-    isTranscoded,
-    seekOffset,
+    effectiveSeekStart,
     streams.length,
-    phase,
+    isReadyToLoadStream,
     preferences.prioritizePtBrAudio,
     initialTimeSeconds,
     initialProgressPercent,
-    flushProgress,
   ]);
 
   // 2b. Polling de status de peers a cada 1.5s enquanto conecta a um torrent P2P
@@ -2078,7 +2126,7 @@ export function VideoPlayer({
         )}
       </AnimatePresence>
 
-      {/* Loader Editorial (Pipeline automático / Buffering / Motor BitTorrent nativo) */}
+      {/* Loader Editorial Imersivo (Backdrop desfocado + Peers/Velocidade + Barra de carregamento) */}
       <AnimatePresence>
         {(phase === 'resolving' ||
           nativeTorrentLoading ||
@@ -2089,25 +2137,73 @@ export function VideoPlayer({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/55 backdrop-blur-[2px]"
+            transition={{ duration: 0.3 }}
+            className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center overflow-hidden bg-black/65"
           >
-            <div className="flex max-w-md flex-col items-center gap-2.5 rounded-2xl border border-white/[0.08] bg-[#09090B]/90 px-6 py-5 text-center backdrop-blur-xl">
+            {/* Arte de fundo imersiva em tela cheia enquanto conecta aos peers/carrega */}
+            {bufferBackdropUrl && phase !== 'ready' && (
+              <img
+                src={bufferBackdropUrl}
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 h-full w-full scale-105 object-cover object-center opacity-25 blur-xl"
+              />
+            )}
+            <div className="relative z-10 flex w-[90%] max-w-sm flex-col items-center gap-3 rounded-2xl border border-white/10 bg-[#09090B]/80 px-6 py-5 text-center shadow-2xl backdrop-blur-xl">
               <Loader2 className="h-6 w-6 animate-spin text-white" />
-              <p className="text-sm font-medium text-[#FAFAFA]">
-                {nativeTorrentLoading
-                  ? 'Conectando aos peers e iniciando buffer...'
-                  : activeStream?.sourceType === 'torrent' && hasBackendServer() && phase !== 'resolving'
-                    ? `Conectando aos peers (${torrentStatus?.numPeers ?? 0} peers · ${Math.round(
-                        (torrentStatus?.downloadSpeed ?? 0) / 1024
-                      )} KB/s)...`
-                    : phase === 'ready'
-                      ? 'Carregando vídeo...'
-                      : statusMessage}
-              </p>
-              {activeStream && phase !== 'resolving' && (
-                <p className="max-w-xs truncate text-[11px] text-[#A1A1AA]">
-                  {torrentStatus?.fileName || activeStream.releaseTitle || activeStream.name}
+              <div className="space-y-1">
+                <p className="text-sm font-semibold tracking-tight text-[#FAFAFA]">
+                  {request.title}
                 </p>
+                <p className="text-xs font-medium text-white/80">
+                  {nativeTorrentLoading
+                    ? 'Conectando aos peers e iniciando buffer...'
+                    : activeStream?.sourceType === 'torrent' && hasBackendServer() && phase !== 'resolving'
+                      ? (() => {
+                          const speedBytes = torrentStatus?.downloadSpeed ?? 0;
+                          const speedLabel =
+                            speedBytes >= 1024 * 1024
+                              ? `${(speedBytes / (1024 * 1024)).toFixed(1)} MB/s`
+                              : `${Math.round(speedBytes / 1024)} KB/s`;
+                          return `Conectando aos peers (${torrentStatus?.numPeers ?? 0} peers · ${speedLabel})...`;
+                        })()
+                      : phase === 'ready'
+                        ? 'Carregando vídeo...'
+                        : statusMessage}
+                </p>
+              </div>
+
+              {/* Barra de carregamento suave */}
+              <div className="h-1 w-full overflow-hidden rounded-full bg-white/10">
+                {torrentStatus && torrentStatus.progress > 0 && phase !== 'resolving' ? (
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-white/70 via-white to-white/80 transition-[width] duration-500 ease-out"
+                    style={{
+                      width: `${Math.max(12, Math.min(100, Math.round(torrentStatus.progress * 100)))}%`,
+                    }}
+                  />
+                ) : (
+                  <motion.div
+                    initial={{ x: '-100%' }}
+                    animate={{ x: '220%' }}
+                    transition={{ repeat: Infinity, duration: 1.5, ease: 'easeInOut' }}
+                    className="h-full w-1/2 rounded-full bg-gradient-to-r from-transparent via-white/90 to-transparent"
+                  />
+                )}
+              </div>
+
+              {activeStream && phase !== 'resolving' && (
+                <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-medium text-white/65 tabular-nums">
+                  <span className="rounded bg-white/10 px-1.5 py-0.5 text-white/90">
+                    {activeStream.resolution || activeStream.quality}
+                  </span>
+                  {activeStream.containerTag && (
+                    <span className="rounded bg-white/10 px-1.5 py-0.5 text-white/90">
+                      {activeStream.containerTag}
+                    </span>
+                  )}
+                  {activeStream.size && <span>{activeStream.size}</span>}
+                </div>
               )}
             </div>
           </motion.div>
@@ -2436,16 +2532,15 @@ export function VideoPlayer({
                     )}
                   </div>
                   {playerMode === 'native' && (
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-white/65 tabular-nums">
+                    <div
+                      title={activeStream?.releaseTitle || activeStream?.name || undefined}
+                      className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-white/75 tabular-nums"
+                    >
                       {activeStream && (
                         <>
-                          <span className="font-medium text-white/90">
+                          <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                             {activeStream.resolution || activeStream.quality}
                           </span>
-                          {activeStream.size && <span>· {activeStream.size}</span>}
-                          {activeStream.seeders !== undefined && (
-                            <span>· 👤 {activeStream.seeders}</span>
-                          )}
                           {activeStream.containerTag && (
                             <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-white/90">
                               {activeStream.containerTag}
@@ -2459,34 +2554,27 @@ export function VideoPlayer({
                               {tag}
                             </span>
                           ))}
-                          {activeStream.releaseTitle && (
-                            <span className="hidden max-w-[260px] truncate text-white/50 lg:inline">
-                              · {activeStream.releaseTitle}
+                          {useProxy && (
+                            <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-white/80">
+                              Proxy
                             </span>
                           )}
-                          {useProxy && <span>· Proxy</span>}
                         </>
                       )}
                       {subtitle && subtitle.status !== 'none' && (
-                        <>
-                          <span>·</span>
-                          <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-white/90">
-                            {subtitle.status === 'native-pt' || subtitle.status === 'native'
-                              ? `Legenda ${languageConfig.shortLabel} Nativa`
-                              : `Legenda ${languageConfig.shortLabel} Traduzida`}
-                          </span>
-                        </>
+                        <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-white/90">
+                          {subtitle.status === 'native-pt' || subtitle.status === 'native'
+                            ? `Legenda ${languageConfig.shortLabel}`
+                            : `Legenda ${languageConfig.shortLabel} IA`}
+                        </span>
                       )}
                       {aiDubbingActive && (
-                        <>
-                          <span>·</span>
-                          <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-medium text-white">
-                            Dublagem Neural ·{' '}
-                            {dubVoice === 'female'
-                              ? languageConfig.ttsVoices.femaleLabel
-                              : languageConfig.ttsVoices.maleLabel}
-                          </span>
-                        </>
+                        <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                          Dublagem IA ·{' '}
+                          {dubVoice === 'female'
+                            ? languageConfig.ttsVoices.femaleLabel
+                            : languageConfig.ttsVoices.maleLabel}
+                        </span>
                       )}
                     </div>
                   )}

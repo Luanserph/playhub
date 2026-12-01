@@ -165,6 +165,10 @@ function checkFfmpegCapabilities(): { available: boolean; nvenc: boolean } {
     if (versionCheck.status !== 0 || versionCheck.error) {
       ffmpegAvailable = false;
       nvencAvailable = false;
+      recordStreamError(
+        'ffmpeg',
+        `FFmpeg não encontrado (${ffmpegBin}). Remux/transcode de MKV/HEVC indisponível.`
+      );
       console.warn(
         '[torrentStream] FFmpeg não encontrado no PATH — fallback para stream direto sem remux/transcode.'
       );

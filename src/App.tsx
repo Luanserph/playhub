@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { AmbientShowcase } from './components/AmbientShowcase';
+import { BrandTilesRail } from './components/BrandTilesRail';
 import { CatalogBrowser } from './components/CatalogBrowser';
 import { CommandSearch } from './components/CommandSearch';
 import { ContinueWatchingRow } from './components/ContinueWatchingRow';
@@ -23,6 +24,8 @@ import { MediaCard } from './components/MediaCard';
 import { MediaRow } from './components/MediaRow';
 import { Navigation, type NavTab } from './components/Navigation';
 import { OnboardingGuide } from './components/OnboardingGuide';
+import { PlayerErrorBoundary } from './components/PlayerErrorBoundary';
+import { PLATFORM_BY_ID, type PlatformId } from './config/platforms';
 
 const AnimeHub = lazy(() =>
   import('./components/AnimeHub').then((m) => ({ default: m.AnimeHub })),
@@ -35,6 +38,9 @@ const DownloadsView = lazy(() =>
 );
 const KidsHub = lazy(() =>
   import('./components/KidsHub').then((m) => ({ default: m.KidsHub })),
+);
+const PlatformHub = lazy(() =>
+  import('./components/PlatformHub').then((m) => ({ default: m.PlatformHub })),
 );
 const SettingsModal = lazy(() =>
   import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })),
@@ -137,6 +143,7 @@ export default function App() {
   );
 
   const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [activePlatform, setActivePlatform] = useState<PlatformId | null>(null);
   const [movieInitialSort, setMovieInitialSort] = useState<DiscoverSortBy>('popularity.desc');
   const [tvInitialSort, setTvInitialSort] = useState<DiscoverSortBy>('popularity.desc');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -170,6 +177,12 @@ export default function App() {
 
   const [selected, setSelected] = useState<MediaItem | null>(null);
   const [activeSession, setActiveSession] = useState<ActivePlayerSession | null>(null);
+  const handleClosePlayer = useCallback(() => setActiveSession(null), []);
+  const handleOpenPlatform = useCallback((id: PlatformId) => {
+    setActivePlatform(id);
+    setActiveTab('platform');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
   const [ambientOpen, setAmbientOpen] = useState(false);
   const [downloads, setDownloads] = useState<DownloadItem[]>([]);
   const [resolvedDownloadDir, setResolvedDownloadDir] = useState('');
@@ -694,7 +707,7 @@ export default function App() {
         {!isDesktop && (
           <header
             className={`sticky top-0 z-30 border-b px-4 pb-2.5 pt-[calc(max(var(--safe-top,0px),env(safe-area-inset-top,24px))+12px)] backdrop-blur-xl transition-colors duration-300 ${
-              activeTab === 'anime' || activeTab === 'kids'
+              activeTab === 'anime' || activeTab === 'kids' || activeTab === 'platform'
                 ? 'border-white/10 bg-black/45'
                 : 'border-[var(--ph-border)] bg-[var(--ph-topbar)]'
             }`}
@@ -844,6 +857,13 @@ export default function App() {
                   )}
 
                   <div className="relative z-10 -mt-4 space-y-11 sm:space-y-12">
+                    {/* Faixa horizontal Canais & Plataformas (Animes, Kids e Streamings) */}
+                    <BrandTilesRail
+                      onOpenAnime={() => handleTabChange('anime')}
+                      onOpenKids={() => handleTabChange('kids')}
+                      onOpenPlatform={handleOpenPlatform}
+                    />
+
                     {/* Continuar Assistindo (somente se houver histórico) */}
                     <ContinueWatchingRow
                       entries={watchHistory}
@@ -967,6 +987,27 @@ export default function App() {
                 onToggleWatchlist={toggleWatchlist}
                 onSelect={handleSelectItem}
                 onPlay={handlePlay}
+              />
+            </Suspense>
+          )}
+
+          {activeTab === 'platform' && activePlatform && (
+            <Suspense
+              key={`tab-platform-${activePlatform}-${languageConfig.tmdbLang}`}
+              fallback={
+                <div className="h-[58vh] w-full animate-pulse bg-[var(--ph-surface)]" />
+              }
+            >
+              <PlatformHub
+                platform={PLATFORM_BY_ID[activePlatform]}
+                tmdbLang={languageConfig.tmdbLang}
+                ratings={ratings}
+                watchlistKeys={watchlistKeys}
+                onToggleWatchlist={toggleWatchlist}
+                onSelect={handleSelectItem}
+                onPlay={handlePlay}
+                onBackHome={() => handleTabChange('home')}
+                onSelectPlatform={handleOpenPlatform}
               />
             </Suspense>
           )}
@@ -1283,36 +1324,38 @@ export default function App() {
       {/* Player de Vídeo Editorial em Tela Cheia */}
       <AnimatePresence>
         {activeSession && (
-          <Suspense
-            fallback={
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black text-xs text-white/70">
-                Carregando player...
-              </div>
-            }
-          >
-            <VideoPlayer
-              key={`${activeSession.req.imdbId}-${activeSession.req.season ?? 0}-${activeSession.req.episode ?? 0}`}
-              item={activeSession.item}
-              request={activeSession.req}
-              addons={addonUrls}
-              preferences={preferences.playback}
-              sourcePreferences={preferences.sources}
-              languageConfig={languageConfig}
-              initialTimeSeconds={activeSession.initialTimeSeconds}
-              initialProgressPercent={activeSession.initialProgressPercent}
-              onClose={() => setActiveSession(null)}
-              onOpenSettings={() => {
-                setActiveSession(null);
-                setSettingsOpen(true);
-              }}
-              onSaveProgress={handleSaveProgress}
-              onChangeSubtitleSize={(size) => updatePlaybackPreference('subtitleSize', size)}
-              onStartDownload={handleStartDownload}
-              onNextEpisode={
-                activeSession.req.type === 'tv' ? handleNextEpisode : undefined
+          <PlayerErrorBoundary onClose={handleClosePlayer}>
+            <Suspense
+              fallback={
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black text-xs text-white/70">
+                  Carregando player...
+                </div>
               }
-            />
-          </Suspense>
+            >
+              <VideoPlayer
+                key={`${activeSession.req.imdbId}-${activeSession.req.season ?? 0}-${activeSession.req.episode ?? 0}`}
+                item={activeSession.item}
+                request={activeSession.req}
+                addons={addonUrls}
+                preferences={preferences.playback}
+                sourcePreferences={preferences.sources}
+                languageConfig={languageConfig}
+                initialTimeSeconds={activeSession.initialTimeSeconds}
+                initialProgressPercent={activeSession.initialProgressPercent}
+                onClose={handleClosePlayer}
+                onOpenSettings={() => {
+                  setActiveSession(null);
+                  setSettingsOpen(true);
+                }}
+                onSaveProgress={handleSaveProgress}
+                onChangeSubtitleSize={(size) => updatePlaybackPreference('subtitleSize', size)}
+                onStartDownload={handleStartDownload}
+                onNextEpisode={
+                  activeSession.req.type === 'tv' ? handleNextEpisode : undefined
+                }
+              />
+            </Suspense>
+          </PlayerErrorBoundary>
         )}
       </AnimatePresence>
     </div>

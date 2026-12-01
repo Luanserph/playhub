@@ -23,6 +23,7 @@ export type NavTab =
   | 'tv'
   | 'anime'
   | 'kids'
+  | 'platform'
   | 'watchlist'
   | 'rated'
   | 'downloads';
@@ -77,7 +78,7 @@ export function Navigation({
   activeDownloadsCount = 0,
 }: NavigationProps) {
   const isDesktop = useIsDesktop(768);
-  const isDynamicHub = activeTab === 'anime' || activeTab === 'kids';
+  const isDynamicHub = activeTab === 'anime' || activeTab === 'kids' || activeTab === 'platform';
 
   const getCount = (id: NavTab): number => {
     if (id === 'watchlist') return watchlistCount;

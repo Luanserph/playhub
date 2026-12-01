@@ -295,6 +295,8 @@ export interface DiscoverParams {
     originalLanguage?: string;
     certificationCountry?: string;
     certificationLte?: string;
+    watchProviders?: string;
+    watchRegion?: string;
     sortBy?: DiscoverSortBy;
     year?: YearFilter;
     releaseDateLte?: string | null;
@@ -668,6 +670,8 @@ export async function discoverMedia(params: DiscoverParams): Promise<PaginatedMe
         originalLanguage,
         certificationCountry,
         certificationLte,
+        watchProviders,
+        watchRegion,
         sortBy = 'popularity.desc',
         year = 'all',
         releaseDateLte,
@@ -712,6 +716,14 @@ export async function discoverMedia(params: DiscoverParams): Promise<PaginatedMe
 
     if (certificationLte && certificationLte.trim()) {
         query['certification.lte'] = certificationLte.trim();
+    }
+
+    if (watchProviders && watchProviders.trim()) {
+        query.with_watch_providers = watchProviders.trim();
+    }
+
+    if (watchRegion && watchRegion.trim()) {
+        query.watch_region = watchRegion.trim();
     }
 
     if (effectiveSortBy === 'vote_average.desc') {

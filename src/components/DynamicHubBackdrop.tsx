@@ -1,11 +1,13 @@
 import { memo, useEffect, useState, type CSSProperties } from 'react';
+import type { PlatformConfig } from '../config/platforms';
 import { getImageUrl, handleTmdbImageError, type TmdbImageSize } from '../services/tmdb';
 import type { MediaItem } from '../types/media';
 import { useAmbientRgb } from '../utils/ambientColor';
 
 interface DynamicHubBackdropProps {
   activeItem: MediaItem | null;
-  variant: 'anime' | 'kids';
+  variant: 'anime' | 'kids' | 'platform';
+  platformTheme?: PlatformConfig;
 }
 
 interface BackdropLayer {
@@ -53,9 +55,23 @@ const KIDS_PARTICLES: ParticleSpec[] = [
   { left: '50%', size: 10, duration: '27s', delay: '-1s', kind: 'primary', color: '#FDE68A' },
 ];
 
+const PLATFORM_PARTICLE_SLOTS: { left: string; size: number; duration: string; delay: string; alt: boolean }[] = [
+  { left: '8%', size: 6, duration: '22s', delay: '-2s', alt: false },
+  { left: '18%', size: 8, duration: '26s', delay: '-10s', alt: true },
+  { left: '29%', size: 5, duration: '20s', delay: '-5s', alt: false },
+  { left: '41%', size: 9, duration: '28s', delay: '-14s', alt: true },
+  { left: '53%', size: 6, duration: '23s', delay: '-8s', alt: false },
+  { left: '64%', size: 7, duration: '25s', delay: '-16s', alt: true },
+  { left: '75%', size: 5, duration: '19s', delay: '-4s', alt: false },
+  { left: '86%', size: 8, duration: '27s', delay: '-12s', alt: true },
+  { left: '94%', size: 6, duration: '21s', delay: '-6s', alt: false },
+  { left: '47%', size: 5, duration: '24s', delay: '-1s', alt: true },
+];
+
 export const DynamicHubBackdrop = memo(function DynamicHubBackdrop({
   activeItem,
   variant,
+  platformTheme,
 }: DynamicHubBackdropProps) {
   const rawPath = activeItem?.backdrop_path || activeItem?.poster_path || null;
   const imageSize: TmdbImageSize = activeItem?.backdrop_path ? 'w1280' : 'w500';
@@ -87,14 +103,34 @@ export const DynamicHubBackdrop = memo(function DynamicHubBackdrop({
   }, [activeItem?.id, activeItem?.media_type, activeUrl, imageSize, rawPath]);
 
   const markLayerLoaded = (key: string) => {
-    setLayers((prev) => prev.map((layer) => (layer.key === key ? { ...layer, loaded: true } : layer)));
+    setLayers((prev) =>
+      prev.map((layer) => (layer.key === key ? { ...layer, loaded: true } : layer)),
+    );
   };
 
   const removeLayer = (key: string) => {
     setLayers((prev) => prev.filter((layer) => layer.key !== key));
   };
 
-  const particles = variant === 'anime' ? ANIME_PARTICLES : KIDS_PARTICLES;
+  const particles: ParticleSpec[] =
+    variant === 'anime'
+      ? ANIME_PARTICLES
+      : variant === 'kids'
+        ? KIDS_PARTICLES
+        : PLATFORM_PARTICLE_SLOTS.map((slot) => ({
+            left: slot.left,
+            size: slot.size,
+            duration: slot.duration,
+            delay: slot.delay,
+            kind: slot.alt ? 'secondary' : 'primary',
+            color: slot.alt
+              ? platformTheme?.secondaryHex || '#A1A1AA'
+              : platformTheme?.accentHex || '#FFFFFF',
+          }));
+
+  const brandPrimaryRgb = platformTheme?.primaryRgb || '229, 229, 234';
+  const brandSecondaryRgb = platformTheme?.secondaryRgb || '161, 161, 170';
+  const brandVeilRgb = platformTheme?.veilRgb || '12, 12, 16';
 
   return (
     <div
@@ -158,7 +194,7 @@ export const DynamicHubBackdrop = memo(function DynamicHubBackdrop({
             }}
           />
         </>
-      ) : (
+      ) : variant === 'kids' ? (
         <>
           <div
             className="absolute inset-0 transition-colors duration-700"
@@ -189,9 +225,36 @@ export const DynamicHubBackdrop = memo(function DynamicHubBackdrop({
             }}
           />
         </>
+      ) : (
+        <>
+          <div
+            className="absolute inset-0 transition-colors duration-700"
+            style={{
+              background: `linear-gradient(160deg, rgba(${brandVeilRgb}, 0.86) 0%, rgba(9, 9, 13, 0.78) 48%, rgba(${brandVeilRgb}, 0.92) 100%)`,
+            }}
+          />
+          <div
+            className="animate-aurora-a absolute -left-[12%] -top-[10%] h-[62vh] w-[62vw] rounded-full blur-3xl transition-all duration-700"
+            style={{
+              background: `radial-gradient(circle, rgba(${brandPrimaryRgb}, 0.30) 0%, rgba(var(--ambient-rgb), 0.22) 46%, transparent 72%)`,
+            }}
+          />
+          <div
+            className="animate-aurora-b absolute -right-[10%] top-[18%] h-[58vh] w-[58vw] rounded-full blur-3xl transition-all duration-700"
+            style={{
+              background: `radial-gradient(circle, rgba(${brandSecondaryRgb}, 0.24) 0%, rgba(${brandPrimaryRgb}, 0.14) 48%, transparent 72%)`,
+            }}
+          />
+          <div
+            className="animate-aurora-a absolute bottom-[-14%] left-[22%] h-[52vh] w-[56vw] rounded-full blur-3xl transition-all duration-700"
+            style={{
+              background: `radial-gradient(circle, rgba(var(--ambient-rgb), 0.24) 0%, rgba(${brandPrimaryRgb}, 0.14) 46%, transparent 72%)`,
+            }}
+          />
+        </>
       )}
 
-      {/* CAMADA 3: Textura Temática (Halftone + アニメ em Anime / Nuvens e formas sutis em Kids) */}
+      {/* CAMADA 3: Textura Temática */}
       {variant === 'anime' ? (
         <>
           <div className="ph-manga-halftone absolute inset-0 opacity-[0.04]" />
@@ -202,14 +265,13 @@ export const DynamicHubBackdrop = memo(function DynamicHubBackdrop({
             アニメ
           </div>
         </>
-      ) : (
+      ) : variant === 'kids' ? (
         <svg
           className="absolute inset-0 h-full w-full text-sky-100 opacity-[0.06]"
           viewBox="0 0 1440 900"
           preserveAspectRatio="xMidYMid slice"
           fill="currentColor"
         >
-          {/* Nuvens e bolhas geométricas suaves */}
           <g>
             <circle cx="190" cy="180" r="68" />
             <circle cx="250" cy="165" r="82" />
@@ -232,13 +294,23 @@ export const DynamicHubBackdrop = memo(function DynamicHubBackdrop({
           <circle cx="420" cy="540" r="28" />
           <circle cx="1280" cy="640" r="46" />
         </svg>
+      ) : (
+        <div
+          className="absolute -right-4 bottom-6 font-black uppercase leading-none tracking-[-0.04em] opacity-[0.055] sm:right-10 sm:bottom-10"
+          style={{
+            fontSize: 'clamp(4.5rem, 15vw, 13rem)',
+            color: platformTheme?.accentHex || '#FFFFFF',
+          }}
+        >
+          {platformTheme?.watermark || 'PLAYHUB'}
+        </div>
       )}
 
-      {/* CAMADA 4: Partículas Flutuantes CSS/SVG (11 partículas leves com will-change: transform) */}
+      {/* CAMADA 4: Partículas Flutuantes CSS/SVG */}
       <div className="absolute inset-0 overflow-hidden">
         {particles.map((p, idx) => (
           <span
-            key={`${variant}-p-${idx}`}
+            key={`${variant}-${platformTheme?.id ?? 'def'}-p-${idx}`}
             style={{
               left: p.left,
               width: `${p.size}px`,
@@ -253,26 +325,30 @@ export const DynamicHubBackdrop = memo(function DynamicHubBackdrop({
           >
             {variant === 'anime' ? (
               p.kind === 'primary' ? (
-                /* Pétala de sakura leve */
                 <svg viewBox="0 0 24 24" fill="currentColor" className="h-full w-full opacity-75">
                   <path d="M12 2C9.5 5.5 5 8.5 5 13.5C5 17.6 8.1 21 12 22C15.9 21 19 17.6 19 13.5C19 8.5 14.5 5.5 12 2ZM12 6.8C13.1 8.8 14.6 10.6 14.6 13.3C14.6 15.2 13.5 16.8 12 17.5C10.5 16.8 9.4 15.2 9.4 13.3C9.4 10.6 10.9 8.8 12 6.8Z" />
                 </svg>
               ) : (
-                /* Brilho/estrela de 4 pontas */
                 <svg viewBox="0 0 24 24" fill="currentColor" className="h-full w-full opacity-80">
                   <path d="M12 1L14.6 9.4L23 12L14.6 14.6L12 23L9.4 14.6L1 12L9.4 9.4L12 1Z" />
                 </svg>
               )
-            ) : p.kind === 'primary' ? (
-              /* Estrelinha lúdica Kids */
-              <svg viewBox="0 0 24 24" fill="currentColor" className="h-full w-full opacity-70">
-                <path d="M12 2L14.9 8.6L22 9.3L16.6 14L18.2 21L12 17.3L5.8 21L7.4 14L2 9.3L9.1 8.6L12 2Z" />
-              </svg>
+            ) : variant === 'kids' ? (
+              p.kind === 'primary' ? (
+                <svg viewBox="0 0 24 24" fill="currentColor" className="h-full w-full opacity-70">
+                  <path d="M12 2L14.9 8.6L22 9.3L16.6 14L18.2 21L12 17.3L5.8 21L7.4 14L2 9.3L9.1 8.6L12 2Z" />
+                </svg>
+              ) : (
+                <span
+                  className="block h-full w-full rounded-full border border-current opacity-65"
+                  style={{ backgroundColor: 'color-mix(in srgb, currentColor 28%, transparent)' }}
+                />
+              )
             ) : (
-              /* Bolha colorida translúcida */
+              /* Partícula sutil luminosa com a cor da marca */
               <span
-                className="block h-full w-full rounded-full border border-current opacity-65"
-                style={{ backgroundColor: 'color-mix(in srgb, currentColor 28%, transparent)' }}
+                className="block h-full w-full rounded-full opacity-55 blur-[1px]"
+                style={{ backgroundColor: p.color }}
               />
             )}
           </span>
