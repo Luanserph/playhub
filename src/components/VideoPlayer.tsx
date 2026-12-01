@@ -201,7 +201,7 @@ export function VideoPlayer({
     'resolving' | 'empty' | 'loading-stream' | 'ready' | 'error'
   >(initialMode === 'embed' ? 'ready' : 'resolving');
   const [playerMode, setPlayerMode] = useState<PlayerMode>(initialMode);
-  const [blockPopups, setBlockPopups] = useState(false);
+  const [blockPopups, setBlockPopups] = useState(true);
   const [embedOverlayOpen, setEmbedOverlayOpen] = useState(false);
   const [embedNotice, setEmbedNotice] = useState<string | null>(null);
   const [emptyReason, setEmptyReason] = useState<ResolveReason | null>(null);
@@ -2772,21 +2772,37 @@ export function VideoPlayer({
                   </button>
                 )}
 
-                {/* Toggle compacto Bloquear pop-ups (somente no modo Embed) */}
+                {/* Toggle compacto Proteção anti-anúncios/pop-ups (ativado por padrão no modo Embed) */}
                 {playerMode === 'embed' && (
                   <button
                     type="button"
-                    onClick={() => setBlockPopups((prev) => !prev)}
+                    onClick={() => {
+                      setBlockPopups((prev) => {
+                        const next = !prev;
+                        setEmbedNotice(
+                          next
+                            ? 'Proteção anti-pop-up ativada no Embed.'
+                            : 'Proteção desativada — o servidor externo pode exibir anúncios ou pop-ups.'
+                        );
+                        return next;
+                      });
+                    }}
                     aria-pressed={blockPopups}
-                    title="Ativa sandbox no iframe para bloquear pop-ups"
+                    title={
+                      blockPopups
+                        ? 'Proteção ativa contra pop-ups e redirecionamentos do servidor externo. Desligar pode liberar anúncios.'
+                        : 'Proteção desligada: o servidor externo pode exibir anúncios/pop-ups. Clique para reativar.'
+                    }
                     className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] font-medium transition-colors ${
                       blockPopups
-                        ? 'border-white/20 bg-white text-zinc-950'
-                        : 'border-white/10 bg-[#121215]/90 text-white/75 hover:bg-white/10 hover:text-white'
+                        ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                        : 'border-amber-400/35 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
                     }`}
                   >
                     <Shield className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Bloquear pop-ups</span>
+                    <span className="hidden sm:inline">
+                      {blockPopups ? 'Anti-Pop-up ON' : 'Anti-Pop-up OFF'}
+                    </span>
                   </button>
                 )}
 

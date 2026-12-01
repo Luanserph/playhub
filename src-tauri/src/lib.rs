@@ -13,6 +13,7 @@ use std::process::{Child, Command, Stdio};
 #[cfg(desktop)]
 use std::sync::Mutex;
 #[cfg(desktop)]
+use tauri::webview::NewWindowResponse;
 use tauri::Manager;
 
 #[cfg(all(desktop, target_os = "windows"))]
@@ -98,6 +99,20 @@ fn stop_server_for_update(state: tauri::State<'_, ServerChild>) {
     }
 }
 
+#[cfg(desktop)]
+fn is_allowed_desktop_navigation(url: &tauri::Url) -> bool {
+    match url.scheme() {
+        "tauri" | "about" | "data" | "blob" => return true,
+        "http" | "https" => {}
+        _ => return false,
+    }
+    match url.host_str().map(|h| h.to_ascii_lowercase()).as_deref() {
+        Some("localhost") | Some("127.0.0.1") | Some("tauri.localhost") => true,
+        Some(host) if host.ends_with(".localhost") => true,
+        _ => false,
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
@@ -131,6 +146,36 @@ pub fn run() {
                         .level(log::LevelFilter::Info)
                         .build(),
                 )?;
+            }
+
+            // Cria a janela principal programaticamente para interceptar pop-ups e redirecionamentos de anúncios no Desktop
+            #[cfg(desktop)]
+            if app.get_webview_window("main").is_none() {
+                if let Some(win_cfg) = app.config().app.windows.first() {
+                    tauri::WebviewWindowBuilder::from_config(app.handle(), win_cfg)?
+                        .on_new_window(|url, _features| {
+                            log::warn!("[PlayHub] Pop-up bloqueado no WebView: {}", url);
+                            NewWindowResponse::Deny
+                        })
+                        .on_navigation(|url| {
+                            let allowed = is_allowed_desktop_navigation(url);
+                            if !allowed {
+                                log::warn!(
+                                    "[PlayHub] Navegação externa bloqueada na janela principal: {}",
+                                    url
+                                );
+                            }
+                            allowed
+                        })
+                        .build()?;
+                }
+            }
+
+            #[cfg(mobile)]
+            if app.get_webview_window("main").is_none() {
+                if let Some(win_cfg) = app.config().app.windows.first() {
+                    tauri::WebviewWindowBuilder::from_config(app.handle(), win_cfg)?.build()?;
+                }
             }
 
             #[cfg(desktop)]
