@@ -25,6 +25,7 @@ import { MediaRow } from './components/MediaRow';
 import { Navigation, type NavTab } from './components/Navigation';
 import { OnboardingGuide } from './components/OnboardingGuide';
 import { PlayerErrorBoundary } from './components/PlayerErrorBoundary';
+import { PwaInstallBanner } from './components/PwaInstallBanner';
 import { PLATFORM_BY_ID, type PlatformId } from './config/platforms';
 
 const AnimeHub = lazy(() =>
@@ -151,6 +152,7 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [pwaInstallOpen, setPwaInstallOpen] = useState(false);
   const autoOpenedGuideRef = useRef(false);
 
   const [trending, setTrending] = useState<MediaItem[]>([]);
@@ -1260,6 +1262,7 @@ export default function App() {
             tmdbApiKey={tmdbApiKey}
             onSaveTmdbKey={handleSaveTmdbKey}
             onOpenGuide={() => setGuideOpen(true)}
+            onOpenPwaInstall={() => setPwaInstallOpen(true)}
             preferences={preferences}
             addons={addons}
             addonListUrls={addonListUrls}
@@ -1323,6 +1326,13 @@ export default function App() {
         onSaveTmdbKey={handleSaveTmdbKey}
         addons={addons}
         onInstallDirectoryAddon={installDirectoryAddon}
+      />
+
+      {/* Assistente de Instalação Web / PWA (iOS Safari + Chrome/Edge) */}
+      <PwaInstallBanner
+        hidden={Boolean(activeSession) || guideOpen || settingsOpen}
+        forceOpen={pwaInstallOpen}
+        onCloseForceOpen={() => setPwaInstallOpen(false)}
       />
 
       {/* Toast de confirmação para sair com 2 toques no botão Voltar (Android / TV) */}

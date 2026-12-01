@@ -8,8 +8,9 @@ const pkg = JSON.parse(
 ) as { version?: string };
 
 export default defineConfig({
+  base: process.env.VITE_BASE_PATH || './',
   plugins: [react(), tailwindcss()],
   define: {
-    __APP_VERSION__: JSON.stringify(pkg.version || '0.3.0'),
+    __APP_VERSION__: JSON.stringify(pkg.version || '1.0.0'),
   },
 });

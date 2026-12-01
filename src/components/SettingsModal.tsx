@@ -57,6 +57,7 @@ interface SettingsModalProps {
   tmdbApiKey: string;
   onSaveTmdbKey: (key: string) => void;
   onOpenGuide: () => void;
+  onOpenPwaInstall?: () => void;
   preferences: UserPreferences;
   addons: AddonEntry[];
   addonListUrls: string[];
@@ -111,6 +112,7 @@ export function SettingsModal({
   tmdbApiKey,
   onSaveTmdbKey,
   onOpenGuide,
+  onOpenPwaInstall,
   preferences,
   addons,
   addonListUrls,
@@ -1297,20 +1299,40 @@ export function SettingsModal({
 
                 <div className="mt-3 rounded-2xl border border-[var(--ph-border)] bg-[var(--ph-surface-2)] p-3.5">
                   {!runningInTauri ? (
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-[var(--ph-text)]">
-                          PlayHub Web / PWA
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-[var(--ph-text-muted)]">
-                          {runningOnIos
-                            ? 'No Safari (iPhone/iPad), toque em Compartilhar → Adicionar à Tela de Início para abrir em tela cheia.'
-                            : 'Aplicativo Web autossuficiente atualizado automaticamente no navegador.'}
-                        </p>
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-[var(--ph-text)]">
+                            PlayHub Web / PWA
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-[var(--ph-text-muted)]">
+                            {runningOnIos
+                              ? 'No Safari (iPhone/iPad), toque em Compartilhar → Adicionar à Tela de Início para abrir em tela cheia.'
+                              : 'Aplicativo Web autossuficiente atualizado automaticamente no navegador.'}
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+                          PWA
+                        </span>
                       </div>
-                      <span className="shrink-0 rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
-                        PWA
-                      </span>
+
+                      {onOpenPwaInstall && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenPwaInstall();
+                          }}
+                          className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-xl border border-[var(--ph-border)] bg-[var(--ph-surface)] px-3.5 text-xs font-semibold text-[var(--ph-text)] transition-colors hover:bg-[var(--ph-hover)]"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          <span>
+                            {runningOnIos
+                              ? 'Como instalar no iPhone / iPad'
+                              : 'Instalar como Aplicativo (PWA)'}
+                          </span>
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <>

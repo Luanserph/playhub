@@ -5,7 +5,9 @@ self.addEventListener('install', (event) => {
     caches
       .open(CACHE_NAME)
       .then((cache) =>
-        cache.addAll(['/', '/index.html', '/manifest.webmanifest', '/icons/icon-192.png']).catch(() => {})
+        cache
+          .addAll(['./', './index.html', './manifest.webmanifest', './icons/icon-192.png'])
+          .catch(() => {})
       )
       .then(() => self.skipWaiting())
   );
@@ -59,6 +61,6 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req).then((cached) => cached || caches.match('/index.html')))
+      .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
   );
 });

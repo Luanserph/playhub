@@ -14,7 +14,7 @@ if (
   import.meta.env.PROD
 ) {
   window.addEventListener('load', () => {
-    void navigator.serviceWorker.register('/sw.js').catch(() => {
+    void navigator.serviceWorker.register('./sw.js').catch(() => {
       // Ignora caso o navegador bloqueie SW (ex: aba anônima / HTTP sem localhost)
     });
   });
