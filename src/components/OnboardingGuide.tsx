@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { fetchAddonDirectory, type DirectoryAddon } from '../services/playerApi';
+import { isIOS } from '../services/platform';
 import {
   normalizeAddonUrl,
   validateStremioAddonManifest,
@@ -91,7 +92,9 @@ export function OnboardingGuide({
 
   // Etapa 3: AdGuard DNS
   const [copiedDns, setCopiedDns] = useState(false);
-  const [dnsPlatformTab, setDnsPlatformTab] = useState<'android' | 'tv' | 'windows'>('android');
+  const [dnsPlatformTab, setDnsPlatformTab] = useState<'android' | 'ios' | 'tv' | 'windows'>(() =>
+    isIOS() ? 'ios' : 'android'
+  );
 
   const keySource = getTmdbKeySource();
   const hasTmdbReady = keySource !== 'none' || keyStatus === 'success';
@@ -701,10 +704,11 @@ export function OnboardingGuide({
 
                     {/* Instruções rápidas por plataforma */}
                     <div className="space-y-2.5">
-                      <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--ph-border)] bg-[var(--ph-surface-2)] p-1">
+                      <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[var(--ph-border)] bg-[var(--ph-surface-2)] p-1">
                         {(
                           [
                             ['android', 'Android'],
+                            ['ios', 'iPhone / iPad'],
                             ['tv', 'Android TV / Fire TV'],
                             ['windows', 'Windows'],
                           ] as const
@@ -739,6 +743,25 @@ export function OnboardingGuide({
                             <li>
                               <strong className="text-[var(--ph-text)]">3.</strong> Cole{' '}
                               <span className="font-mono text-emerald-300">dns.adguard-dns.com</span> e toque em Salvar.
+                            </li>
+                          </ol>
+                        )}
+                        {dnsPlatformTab === 'ios' && (
+                          <ol className="space-y-1.5">
+                            <li>
+                              <strong className="text-[var(--ph-text)]">1.</strong> No iPhone/iPad, abra{' '}
+                              <span className="text-[var(--ph-text)]">Ajustes → Wi-Fi</span> e toque no{' '}
+                              <span className="text-[var(--ph-text)]">(i)</span> da sua rede →{' '}
+                              <span className="text-[var(--ph-text)]">Configurar DNS → Manual</span>.
+                            </li>
+                            <li>
+                              <strong className="text-[var(--ph-text)]">2.</strong> Adicione os servidores{' '}
+                              <span className="font-mono text-emerald-300">94.140.14.14</span> e{' '}
+                              <span className="font-mono text-emerald-300">94.140.15.15</span> (ou instale o perfil DNS gratuito da AdGuard para funcionar também no 4G/5G).
+                            </li>
+                            <li>
+                              <strong className="text-[var(--ph-text)]">3.</strong> Dica PWA: no Safari, toque em{' '}
+                              <span className="text-[var(--ph-text)]">Compartilhar → Adicionar à Tela de Início</span> para abrir o PlayHub como app nativo!
                             </li>
                           </ol>
                         )}

@@ -1,4 +1,22 @@
-import { isAndroid, isDesktopTauri, isTauri } from '../services/platform';
+import { isAndroid, isDesktopTauri, isIOS, isTauriRuntime } from '../services/platform';
+
+export type IosExternalPlayerId = 'outplayer' | 'vlc' | 'infuse';
+
+export function buildIosExternalPlayerUrl(player: IosExternalPlayerId, videoUrl: string): string {
+  const cleaned = videoUrl.trim();
+  if (player === 'outplayer') {
+    return `outplayer://${cleaned}`;
+  }
+  if (player === 'vlc') {
+    return `vlc-x-callback://x-callback-url/stream?url=${encodeURIComponent(cleaned)}`;
+  }
+  return `infuse://x-callback-url/play?url=${encodeURIComponent(cleaned)}`;
+}
+
+export function openIosExternalPlayer(player: IosExternalPlayerId, videoUrl: string): void {
+  if (typeof window === 'undefined' || !videoUrl.trim()) return;
+  window.location.href = buildIosExternalPlayerUrl(player, videoUrl);
+}
 
 declare global {
   interface Window {
@@ -12,9 +30,7 @@ declare global {
 export const VLC_PLAY_STORE_URL =
   'https://play.google.com/store/apps/details?id=org.videolan.vlc';
 
-export function isTauriRuntime(): boolean {
-  return isTauri();
-}
+export { isTauriRuntime };
 
 export function isExternalHttpUrl(rawUrl: string): boolean {
   if (!rawUrl || !/^https?:\/\//i.test(rawUrl.trim())) return false;
@@ -40,7 +56,7 @@ export async function openExternalUrl(url: string): Promise<void> {
   const cleaned = url.trim();
   if (!cleaned) return;
 
-  if (isTauri()) {
+  if (isTauriRuntime()) {
     try {
       const { openUrl } = await import('@tauri-apps/plugin-opener');
       await openUrl(cleaned);
@@ -64,9 +80,9 @@ export async function openExternalUrl(url: string): Promise<void> {
 
 /**
  * Abre uma URL de vídeo em um player externo.
- * No Android, usa a bridge Kotlin nativa `PlayHubAndroid.openVideoUrl`
- * (Intent ACTION_VIEW com MIME type `video/*`), evitando redirecionamento para o Chrome.
- * Retorna `false` se nenhum player de vídeo compatível estiver instalado no Android.
+ * - No Android Tauri: usa a bridge Kotlin `PlayHubAndroid.openVideoUrl` (Intent `video/*`).
+ * - No iOS/iPadOS Safari/PWA: abre via URL Scheme do VLC for Mobile por padrão (também há botões Outplayer/Infuse).
+ * - No Desktop/Web: abre via plugin-opener ou nova aba.
  */
 export async function openExternalVideoUrl(
   url: string,
@@ -83,6 +99,11 @@ export async function openExternalVideoUrl(
     } catch {
       return false;
     }
+  }
+
+  if (isIOS() && /^https?:\/\//i.test(cleaned)) {
+    openIosExternalPlayer('vlc', cleaned);
+    return true;
   }
 
   await openExternalUrl(cleaned);

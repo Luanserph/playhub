@@ -37,6 +37,8 @@ import type {
 import {
   getLanServerUrl,
   isAndroid,
+  isIOS,
+  isTauriRuntime,
   setLanServerUrl,
   testLanServerConnection,
 } from '../services/platform';
@@ -165,7 +167,9 @@ export function SettingsModal({
 
   const [backupFeedback, setBackupFeedback] = useState<string | null>(null);
 
+  const runningInTauri = isTauriRuntime();
   const runningOnAndroid = isAndroid();
+  const runningOnIos = isIOS();
   const [lanServerInput, setLanServerInput] = useState(() => getLanServerUrl());
   const [testingLanServer, setTestingLanServer] = useState(false);
   const [lanFeedback, setLanFeedback] = useState<{
@@ -1140,14 +1144,14 @@ export function SettingsModal({
                 </div>
               </section>
 
-              {/* Seção exclusiva Android: Servidor PlayHub na Rede Local (opcional) */}
-              {runningOnAndroid && (
+              {/* Seção Android / Web PWA: Servidor PlayHub na Rede Local (opcional) */}
+              {(runningOnAndroid || !runningInTauri) && (
                 <section>
                   <h3 className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--ph-text-muted)]">
                     Servidor PlayHub na Rede Local (opcional)
                   </h3>
                   <p className="mt-1 text-xs text-[var(--ph-text-muted)]">
-                    Conecte ao PlayHub rodando no seu PC na mesma rede Wi-Fi para liberar remux FFmpeg, downloads e sincronização. Sem isso, o app roda em modo Standalone.
+                    Conecte ao PlayHub rodando no seu PC na mesma rede Wi-Fi para liberar streaming P2P, remux FFmpeg, downloads e sincronização. Sem isso, o app roda em modo Standalone.
                   </p>
 
                   <div className="mt-3 space-y-2.5 rounded-2xl border border-[var(--ph-border)] bg-[var(--ph-surface-2)] p-3.5">
@@ -1209,7 +1213,13 @@ export function SettingsModal({
                   Backup e Migração
                 </h3>
                 <p className="mt-1 text-xs text-[var(--ph-text-muted)]">
-                  Sincronizado automaticamente em <span className="font-mono">server/data/store.json</span> entre navegadores.
+                  {runningInTauri ? (
+                    <>
+                      Sincronizado automaticamente em <span className="font-mono">server/data/store.json</span> entre sessões.
+                    </>
+                  ) : (
+                    'Salvo localmente no navegador (localStorage). Exporte em JSON para levar sua lista e add-ons para outro aparelho.'
+                  )}
                 </p>
 
                 <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-[var(--ph-text-muted)]">
@@ -1286,71 +1296,93 @@ export function SettingsModal({
                 </div>
 
                 <div className="mt-3 rounded-2xl border border-[var(--ph-border)] bg-[var(--ph-surface-2)] p-3.5">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium text-[var(--ph-text)]">
-                        {availableUpdateVersion
-                          ? `Nova versão v${availableUpdateVersion} pronta`
-                          : 'PlayHub Desktop'}
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-[var(--ph-text-muted)]">
-                        {updateStatusText || 'Atualizações assinadas via GitHub Releases.'}
-                      </p>
+                  {!runningInTauri ? (
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-[var(--ph-text)]">
+                          PlayHub Web / PWA
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-[var(--ph-text-muted)]">
+                          {runningOnIos
+                            ? 'No Safari (iPhone/iPad), toque em Compartilhar → Adicionar à Tela de Início para abrir em tela cheia.'
+                            : 'Aplicativo Web autossuficiente atualizado automaticamente no navegador.'}
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+                        PWA
+                      </span>
                     </div>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium text-[var(--ph-text)]">
+                            {availableUpdateVersion
+                              ? `Nova versão v${availableUpdateVersion} pronta`
+                              : runningOnAndroid
+                                ? 'PlayHub Android'
+                                : 'PlayHub Desktop'}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-[var(--ph-text-muted)]">
+                            {updateStatusText || 'Atualizações assinadas via GitHub Releases.'}
+                          </p>
+                        </div>
 
-                    {availableUpdateVersion && onInstallUpdate ? (
-                      <button
-                        type="button"
-                        disabled={installingUpdate}
-                        onClick={() => void onInstallUpdate()}
-                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--ph-btn-primary-bg)] px-3.5 text-xs font-semibold text-[var(--ph-btn-primary-fg)] transition-colors hover:bg-[var(--ph-btn-primary-hover)] disabled:opacity-60"
-                      >
-                        {installingUpdate ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        {availableUpdateVersion && onInstallUpdate ? (
+                          <button
+                            type="button"
+                            disabled={installingUpdate}
+                            onClick={() => void onInstallUpdate()}
+                            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--ph-btn-primary-bg)] px-3.5 text-xs font-semibold text-[var(--ph-btn-primary-fg)] transition-colors hover:bg-[var(--ph-btn-primary-hover)] disabled:opacity-60"
+                          >
+                            {installingUpdate ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Download className="h-3.5 w-3.5" />
+                            )}
+                            <span>{installingUpdate ? 'Atualizando...' : 'Atualizar agora'}</span>
+                          </button>
                         ) : (
-                          <Download className="h-3.5 w-3.5" />
+                          <button
+                            type="button"
+                            disabled={checkingUpdate || installingUpdate}
+                            onClick={() => void onCheckForUpdate?.()}
+                            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--ph-border)] bg-[var(--ph-surface)] px-3.5 text-xs font-medium text-[var(--ph-text)] transition-colors hover:bg-[var(--ph-hover)] disabled:opacity-60"
+                          >
+                            {checkingUpdate ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <RefreshCw className="h-3.5 w-3.5" />
+                            )}
+                            <span>{checkingUpdate ? 'Verificando...' : 'Verificar atualizações'}</span>
+                          </button>
                         )}
-                        <span>{installingUpdate ? 'Atualizando...' : 'Atualizar agora'}</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={checkingUpdate || installingUpdate}
-                        onClick={() => void onCheckForUpdate?.()}
-                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--ph-border)] bg-[var(--ph-surface)] px-3.5 text-xs font-medium text-[var(--ph-text)] transition-colors hover:bg-[var(--ph-hover)] disabled:opacity-60"
-                      >
-                        {checkingUpdate ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <RefreshCw className="h-3.5 w-3.5" />
-                        )}
-                        <span>{checkingUpdate ? 'Verificando...' : 'Verificar atualizações'}</span>
-                      </button>
-                    )}
-                  </div>
+                      </div>
 
-                  {installingUpdate && (
-                    <div className="mt-3 space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px] text-[var(--ph-text-muted)] tabular-nums">
-                        <span>
-                          {updateProgress?.percent === 100
-                            ? 'Instalando e reiniciando...'
-                            : 'Baixando pacote...'}
-                        </span>
-                        {updateProgress?.percent !== null &&
-                          updateProgress?.percent !== undefined && (
-                            <span className="font-medium text-[var(--ph-text)]">
-                              {updateProgress.percent}%
+                      {installingUpdate && (
+                        <div className="mt-3 space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px] text-[var(--ph-text-muted)] tabular-nums">
+                            <span>
+                              {updateProgress?.percent === 100
+                                ? 'Instalando e reiniciando...'
+                                : 'Baixando pacote...'}
                             </span>
-                          )}
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--ph-surface)]">
-                        <div
-                          className="h-full rounded-full bg-[var(--ph-btn-primary-bg)] transition-all duration-200"
-                          style={{ width: `${updateProgress?.percent ?? 15}%` }}
-                        />
-                      </div>
-                    </div>
+                            {updateProgress?.percent !== null &&
+                              updateProgress?.percent !== undefined && (
+                                <span className="font-medium text-[var(--ph-text)]">
+                                  {updateProgress.percent}%
+                                </span>
+                              )}
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--ph-surface)]">
+                            <div
+                              className="h-full rounded-full bg-[var(--ph-btn-primary-bg)] transition-all duration-200"
+                              style={{ width: `${updateProgress?.percent ?? 15}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               </section>

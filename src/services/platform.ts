@@ -3,13 +3,23 @@ const DEFAULT_LOCAL_API_URL = (
   (import.meta.env.VITE_API_URL as string | undefined) || 'http://127.0.0.1:3001'
 ).replace(/\/+$/, '');
 
-export function isTauri(): boolean {
+export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+export const isTauri = isTauriRuntime;
+
 export function isAndroid(): boolean {
   if (typeof navigator === 'undefined') return false;
-  return isTauri() && /Android/i.test(navigator.userAgent);
+  return isTauriRuntime() && /Android/i.test(navigator.userAgent);
+}
+
+export function isIOS(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/i.test(ua)) return true;
+  // iPadOS 13+ no Safari se identifica como Macintosh com suporte a toque
+  return /Macintosh/i.test(ua) && navigator.maxTouchPoints > 1;
 }
 
 export function applyPlatformDocumentClasses(): void {
@@ -19,18 +29,30 @@ export function applyPlatformDocumentClasses(): void {
   } else {
     document.documentElement.classList.remove('is-android');
   }
+  if (isIOS()) {
+    document.documentElement.classList.add('is-ios');
+  } else {
+    document.documentElement.classList.remove('is-ios');
+  }
 }
 
 applyPlatformDocumentClasses();
 
 export function isDesktopTauri(): boolean {
-  return isTauri() && !isAndroid();
+  return isTauriRuntime() && !isAndroid();
+}
+
+function isLocalDevWeb(): boolean {
+  if (!import.meta.env.DEV || typeof window === 'undefined') return false;
+  const host = window.location.hostname;
+  return host === 'localhost' || host === '127.0.0.1';
 }
 
 export function isTouchDevice(): boolean {
   if (typeof window === 'undefined') return false;
   return (
     isAndroid() ||
+    isIOS() ||
     'ontouchstart' in window ||
     (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
   );
@@ -73,15 +95,21 @@ export function setLanServerUrl(rawUrl: string): string {
 }
 
 export function hasBackendServer(): boolean {
-  if (!isAndroid()) return true;
+  if (isDesktopTauri()) return true;
+  if (isLocalDevWeb()) return true;
   return Boolean(getLanServerUrl());
 }
 
 export function getApiBaseUrl(): string {
-  if (isAndroid()) {
-    return getLanServerUrl();
+  if (isDesktopTauri()) {
+    return DEFAULT_LOCAL_API_URL;
   }
-  return DEFAULT_LOCAL_API_URL;
+  const lan = getLanServerUrl();
+  if (lan) return lan;
+  if (isLocalDevWeb()) {
+    return DEFAULT_LOCAL_API_URL;
+  }
+  return '';
 }
 
 /**

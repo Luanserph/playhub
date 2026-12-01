@@ -1,6 +1,6 @@
 import type { Update } from '@tauri-apps/plugin-updater';
 import { openExternalUrl } from '../utils/externalLink';
-import { isAndroid, isDesktopTauri, smartFetch } from './platform';
+import { isAndroid, isDesktopTauri, isTauriRuntime, smartFetch } from './platform';
 
 const GITHUB_LATEST_RELEASE_URL =
   'https://api.github.com/repos/Luanserph/playhub/releases/latest';
@@ -53,7 +53,7 @@ function isVersionNewer(remoteVersion: string, currentVersion: string): boolean 
 }
 
 export async function getCurrentAppVersion(): Promise<string> {
-  if (!isDesktopTauri()) {
+  if (!isTauriRuntime() || !isDesktopTauri()) {
     return FALLBACK_APP_VERSION;
   }
   try {
@@ -115,6 +115,9 @@ async function checkForAndroidUpdate(): Promise<AppUpdate | null> {
 }
 
 export async function checkForAppUpdate(): Promise<AppUpdate | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
   if (isDesktopTauri()) {
     const { check } = await import('@tauri-apps/plugin-updater');
     const update = await check();
@@ -138,6 +141,7 @@ export async function installAppUpdate(
   update: AppUpdate,
   onProgress?: (progress: UpdateDownloadProgress) => void
 ): Promise<void> {
+  if (!isTauriRuntime()) return;
   if (update.kind === 'android') {
     await openExternalUrl(update.downloadUrl);
     return;

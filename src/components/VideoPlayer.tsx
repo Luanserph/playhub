@@ -34,11 +34,18 @@ import {
   stopNativeTorrentStream,
   type NativeTorrentStreamInfo,
 } from '../services/nativeTorrent';
-import { isAndroid, isDesktopTauri, isTouchDevice } from '../services/platform';
+import {
+  isAndroid,
+  isDesktopTauri,
+  isIOS,
+  isTauriRuntime,
+  isTouchDevice,
+} from '../services/platform';
 import { NeuralDubbingController } from '../services/neuralDubbing';
 import {
   openExternalUrl,
   openExternalVideoUrl,
+  openIosExternalPlayer,
   VLC_PLAY_STORE_URL,
 } from '../utils/externalLink';
 import {
@@ -203,9 +210,11 @@ export function VideoPlayer({
 
   const isOfflinePlayback = Boolean(request.offlineDownloadId);
   const isAndroidStandalone = isAndroid() && !hasBackendServer();
+  const isWebStandalone = !isTauriRuntime() && !hasBackendServer();
+  const runningOnIos = isIOS();
   const initialMode: PlayerMode = isOfflinePlayback
     ? 'native'
-    : isAndroidStandalone
+    : isAndroidStandalone || isWebStandalone
       ? 'embed'
       : preferences.defaultPlayerMode === 'native'
         ? 'native'
@@ -388,16 +397,23 @@ export function VideoPlayer({
     Boolean(externalStreamUrl && externalStreamUrl.startsWith('magnet:'));
 
   const isTouch = isTouchDevice();
-  const isUnsupportedStandaloneSource =
-    isAndroidStandalone &&
+  const isWebUnsupportedTorrent =
+    isWebStandalone &&
     playerMode === 'native' &&
     Boolean(activeStream) &&
-    (nativeTorrentNeedsExternalVlc ||
-      (!activeMagnetForNativeAndroid &&
-        (/\.(mkv|avi)(\?|$)/i.test(activeStream.url) ||
-          /\b(hevc|x265|h265|10bit)\b/i.test(
-            `${activeStream.name} ${activeStream.title} ${activeStream.releaseTitle ?? ''}`
-          ))));
+    (activeStream.sourceType === 'torrent' || activeStream.url.startsWith('magnet:'));
+
+  const isUnsupportedStandaloneSource =
+    isWebUnsupportedTorrent ||
+    (isAndroidStandalone &&
+      playerMode === 'native' &&
+      Boolean(activeStream) &&
+      (nativeTorrentNeedsExternalVlc ||
+        (!activeMagnetForNativeAndroid &&
+          (/\.(mkv|avi)(\?|$)/i.test(activeStream.url) ||
+            /\b(hevc|x265|h265|10bit)\b/i.test(
+              `${activeStream.name} ${activeStream.title} ${activeStream.releaseTitle ?? ''}`
+            )))));
 
   const aiDubbingActive =
     playerMode === 'native' &&
@@ -2216,6 +2232,7 @@ export function VideoPlayer({
             ref={videoRef}
             crossOrigin="anonymous"
             playsInline
+            {...({ 'webkit-playsinline': 'true' } as Record<string, string>)}
             onClick={(e) => {
               if (activePopover) {
                 setActivePopover(null);
@@ -2539,7 +2556,7 @@ export function VideoPlayer({
         )}
       </AnimatePresence>
 
-      {/* Card Android Standalone para fontes Torrent / MKV / HEVC sem Servidor LAN */}
+      {/* Card Standalone (Web P2P sem Servidor LAN OU Android MKV/HEVC) */}
       <AnimatePresence>
         {isUnsupportedStandaloneSource && (
           <motion.div
@@ -2553,12 +2570,16 @@ export function VideoPlayer({
                 <Server className="h-5 w-5 text-[#FAFAFA]" />
               </div>
               <h2 className="mt-4 text-base font-semibold text-[#FAFAFA]">
-                {nativeTorrentInfo
-                  ? 'Stream P2P pronto para o VLC'
-                  : 'Fonte MKV / HEVC requer App Externo ou Servidor LAN'}
+                {isWebUnsupportedTorrent
+                  ? 'Torrents P2P na Web exigem o Servidor LAN do PC'
+                  : nativeTorrentInfo
+                    ? 'Stream P2P pronto para o VLC'
+                    : 'Fonte MKV / HEVC requer App Externo ou Servidor LAN'}
               </h2>
               <p className="mt-1.5 break-words text-sm leading-relaxed text-[#A1A1AA]">
-                {nativeTorrentInfo ? (
+                {isWebUnsupportedTorrent ? (
+                  'Navegadores (incluindo Safari no iPhone/iPad) não conseguem abrir torrents magnet: diretamente. Conecte o Servidor LAN do PlayHub PC nas Configurações ou assista agora via Embed:'
+                ) : nativeTorrentInfo ? (
                   <>
                     O arquivo{' '}
                     <span className="break-all font-mono text-xs text-white/90">
@@ -2615,7 +2636,15 @@ export function VideoPlayer({
                   </button>
                 ) : (
                   <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-left text-xs leading-relaxed text-amber-200/90">
-                    Esta fonte possui apenas link <span className="font-mono">magnet:</span>, que não é suportado diretamente pelo VLC no Android. Use o modo <strong>Embed (imdb.su)</strong> acima, configure um Servidor LAN ou copie o link para um cliente torrent.
+                    {isWebUnsupportedTorrent ? (
+                      <>
+                        Torrents <span className="font-mono">magnet:</span> não rodam diretamente no navegador. Use o <strong>Embed (imdb.su)</strong> acima ou conecte o <strong>Servidor LAN do PC</strong> nas Configurações.
+                      </>
+                    ) : (
+                      <>
+                        Esta fonte possui apenas link <span className="font-mono">magnet:</span>, que não é suportado diretamente pelo VLC no Android. Use o modo <strong>Embed (imdb.su)</strong> acima, configure um Servidor LAN ou copie o link para um cliente torrent.
+                      </>
+                    )}
                     {externalStreamUrl && (
                       <button
                         type="button"
@@ -2640,7 +2669,7 @@ export function VideoPlayer({
                   </button>
                 )}
 
-                {!noAndroidVideoApp && (
+                {!noAndroidVideoApp && isAndroidStandalone && (
                   <button
                     type="button"
                     onClick={() => void openExternalUrl(VLC_PLAY_STORE_URL)}
@@ -2929,13 +2958,42 @@ export function VideoPlayer({
                           className="absolute right-0 top-10 z-50 w-64 rounded-2xl border border-white/10 bg-[#121215]/95 p-3 shadow-2xl backdrop-blur-xl"
                         >
                           <p className="px-2 pb-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/55">
-                            Player Externo (VLC / MPV)
+                            {runningOnIos
+                              ? 'Players Externos (iOS / iPadOS)'
+                              : 'Player Externo (VLC / MPV)'}
                           </p>
                           <div className="space-y-1">
-                            {isMagnetOnlyAndroidStandalone ? (
+                            {runningOnIos && directHttpExternalUrl ? (
+                              <>
+                                {(
+                                  [
+                                    ['outplayer', 'Abrir no Outplayer', 'outplayer:// (recomendado no iOS)'],
+                                    ['vlc', 'Abrir no VLC for Mobile', 'vlc-x-callback:// (gratuito)'],
+                                    ['infuse', 'Abrir no Infuse', 'infuse://x-callback-url (HDR / Dolby)'],
+                                  ] as const
+                                ).map(([iosPlayer, label, sub]) => (
+                                  <button
+                                    key={iosPlayer}
+                                    type="button"
+                                    onClick={() => {
+                                      recordExternalWatchAndGetMs();
+                                      setActivePopover(null);
+                                      openIosExternalPlayer(iosPlayer, directHttpExternalUrl);
+                                    }}
+                                    className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-white transition-colors hover:bg-white/10"
+                                  >
+                                    <ExternalLink className="h-3.5 w-3.5 shrink-0 text-white/75" />
+                                    <div>
+                                      <p>{label}</p>
+                                      <p className="text-[10px] font-normal text-white/50">{sub}</p>
+                                    </div>
+                                  </button>
+                                ))}
+                              </>
+                            ) : isMagnetOnlyAndroidStandalone || isWebUnsupportedTorrent ? (
                               <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 p-2.5 text-[11px] leading-relaxed text-amber-200/95">
                                 <p>
-                                  Links <span className="font-mono">magnet:</span> exigem um cliente torrent no Android (o VLC não abre magnet diretamente).
+                                  Links <span className="font-mono">magnet:</span> exigem o Servidor LAN do PC ou app nativo.
                                 </p>
                                 <button
                                   type="button"

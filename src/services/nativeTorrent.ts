@@ -1,5 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
-import { isTauri } from './platform';
+import { isTauriRuntime } from './platform';
 
 export interface NativeTorrentStreamInfo {
   url: string;
@@ -9,15 +8,17 @@ export interface NativeTorrentStreamInfo {
 }
 
 export async function startNativeTorrentStream(magnet: string): Promise<NativeTorrentStreamInfo> {
-  if (!isTauri()) {
+  if (!isTauriRuntime()) {
     throw new Error('Motor BitTorrent nativo disponível apenas no aplicativo Tauri.');
   }
+  const { invoke } = await import('@tauri-apps/api/core');
   return invoke<NativeTorrentStreamInfo>('start_torrent_stream', { magnet });
 }
 
 export async function stopNativeTorrentStream(): Promise<void> {
-  if (!isTauri()) return;
+  if (!isTauriRuntime()) return;
   try {
+    const { invoke } = await import('@tauri-apps/api/core');
     await invoke('stop_torrent_stream');
   } catch {
     // Ignora caso nenhuma sessão esteja ativa
