@@ -58,6 +58,22 @@
     --safe-bottom: max(env(safe-area-inset-bottom, 0px), 16px);
   }
 
+  /* Modo Lite (Economia de RAM / Fire TV / Android TV) */
+  .playhub-lite,
+  .playhub-lite[data-theme="dark"] {
+    --ph-surface-glass: #121215;
+    --ph-sidebar: #09090B;
+    --ph-topbar: #09090B;
+    --ph-backdrop-overlay: rgba(9, 9, 11, 0.92);
+  }
+
+  .playhub-lite[data-theme="light"] {
+    --ph-surface-glass: #FFFFFF;
+    --ph-sidebar: #F8F8F9;
+    --ph-topbar: #F8F8F9;
+    --ph-backdrop-overlay: rgba(9, 9, 11, 0.65);
+  }
+
   html,
   body {
     background-color: var(--ph-bg);
@@ -325,6 +341,42 @@ a:focus-visible,
   .animate-brand-float {
     animation: none !important;
   }
+}
+
+/* Regras de economia de GPU/RAM no Modo Lite */
+.playhub-lite .animate-ken-burns,
+.playhub-lite .animate-hero-breathe,
+.playhub-lite .animate-backdrop-drift,
+.playhub-lite .animate-aurora-a,
+.playhub-lite .animate-aurora-b,
+.playhub-lite .animate-sakura-fall,
+.playhub-lite .animate-kids-float,
+.playhub-lite .animate-brand-float,
+.playhub-lite .animate-pulse {
+  animation: none !important;
+  will-change: auto !important;
+}
+
+.playhub-lite [class*="backdrop-blur"] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.playhub-lite [class*="blur-"] {
+  filter: none !important;
+}
+
+.playhub-lite .ph-ambient-card:hover .ph-ambient-frame,
+.playhub-lite .ph-ambient-card:focus-visible .ph-ambient-frame,
+.playhub-lite .ph-ambient-card[data-hub-active="true"] .ph-ambient-frame {
+  border-color: rgba(255, 255, 255, 0.75);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.72);
+}
+
+.playhub-lite .ph-brand-tile:hover .ph-brand-logo,
+.playhub-lite .ph-brand-tile:focus-visible .ph-brand-logo,
+.playhub-lite .ph-brand-tile[data-active="true"] .ph-brand-logo {
+  filter: none !important;
 }
 
 /* Estilo editorial das legendas e elevação acima da barra de controles quando o HUD está visível */

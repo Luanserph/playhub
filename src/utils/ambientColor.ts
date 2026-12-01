@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isLiteModeActive } from './liteMode';
 
 const DEFAULT_AMBIENT_RGB = '228, 228, 231';
 const FALLBACK_PALETTE = [
@@ -32,7 +33,7 @@ function hashFallbackRgb(seed: string): string {
 }
 
 export function extractDominantRgb(imageUrl: string | null | undefined): Promise<string> {
-  if (!imageUrl || typeof document === 'undefined') {
+  if (!imageUrl || typeof document === 'undefined' || isLiteModeActive()) {
     return Promise.resolve(DEFAULT_AMBIENT_RGB);
   }
 
@@ -121,14 +122,15 @@ export function useAmbientRgb(
   imageUrl: string | null | undefined,
   enabled = true
 ): string {
+  const lite = isLiteModeActive();
   const [rgb, setRgb] = useState<string>(() =>
-    imageUrl && colorCache.has(imageUrl)
+    !lite && imageUrl && colorCache.has(imageUrl)
       ? (colorCache.get(imageUrl) ?? DEFAULT_AMBIENT_RGB)
       : DEFAULT_AMBIENT_RGB
   );
 
   useEffect(() => {
-    if (!enabled || !imageUrl) return;
+    if (lite || !enabled || !imageUrl) return;
     let active = true;
     void extractDominantRgb(imageUrl).then((resolved) => {
       if (active) setRgb(resolved);
@@ -136,7 +138,7 @@ export function useAmbientRgb(
     return () => {
       active = false;
     };
-  }, [imageUrl, enabled]);
+  }, [imageUrl, enabled, lite]);
 
-  return rgb;
+  return lite ? DEFAULT_AMBIENT_RGB : rgb;
 }

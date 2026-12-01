@@ -26,13 +26,16 @@ import {
   type DirectoryAddon,
   type SyncAddonListsResponse,
 } from '../services/playerApi';
-import type {
-  AddonEntry,
-  DefaultPlayerMode,
-  PlaybackPreferences,
-  SourcePreferences,
-  ThemeMode,
-  UserPreferences,
+import {
+  detectAutoLiteMode,
+  isLiteModeActive,
+  type AddonEntry,
+  type DefaultPlayerMode,
+  type LiteModePreference,
+  type PlaybackPreferences,
+  type SourcePreferences,
+  type ThemeMode,
+  type UserPreferences,
 } from '../services/storage';
 import {
   getLanServerUrl,
@@ -80,6 +83,7 @@ interface SettingsModalProps {
   resolvedDownloadDir?: string;
   onChangeDownloadDir?: (dir: string) => void;
   onChangeAmbientShowcase?: (enabled: boolean) => void;
+  onChangeLiteMode?: (mode: LiteModePreference) => void;
   onLaunchAmbientShowcase?: () => void;
   onExportBackup: (options?: { includeTmdbKey?: boolean }) => void;
   onImportBackup: (rawJson: string) => Promise<{ ok: boolean; error?: string }>;
@@ -129,6 +133,7 @@ export function SettingsModal({
   resolvedDownloadDir = '',
   onChangeDownloadDir,
   onChangeAmbientShowcase,
+  onChangeLiteMode,
   onLaunchAmbientShowcase,
   onExportBackup,
   onImportBackup,
@@ -671,6 +676,58 @@ export function SettingsModal({
                     </button>
                   </div>
                 )}
+
+                {/* Modo Lite (Economia de RAM / TV) */}
+                {onChangeLiteMode && (() => {
+                  const currentLitePref: LiteModePreference = preferences.liteMode ?? 'auto';
+                  const liteActiveNow = isLiteModeActive(currentLitePref);
+                  const autoDetected = detectAutoLiteMode();
+                  const options: { value: LiteModePreference; label: string }[] = [
+                    { value: 'auto', label: 'Automático' },
+                    { value: 'on', label: 'Ativado' },
+                    { value: 'off', label: 'Desativado' },
+                  ];
+
+                  return (
+                    <div className="mt-3.5 rounded-2xl border border-[var(--ph-border)] bg-[var(--ph-surface-2)] px-4 py-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[13px] font-medium text-[var(--ph-text)]">
+                          Modo Lite (Economia de RAM / TV)
+                        </p>
+                        <span className="rounded-md border border-[var(--ph-border)] bg-[var(--ph-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--ph-text-muted)]">
+                          {liteActiveNow ? 'Ativo' : 'Desativado'}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-[var(--ph-text-muted)]">
+                        Desativa blur, partículas, Ambilight e reduz imagens em Fire TV Stick e aparelhos modestos.
+                        {currentLitePref === 'auto'
+                          ? autoDetected
+                            ? ' (Detectado automaticamente neste aparelho)'
+                            : ' (Modo completo detectado neste aparelho)'
+                          : ''}
+                      </p>
+                      <div className="mt-3 grid grid-cols-3 gap-1.5 rounded-xl border border-[var(--ph-border)] bg-[var(--ph-surface)] p-1">
+                        {options.map((opt) => {
+                          const selected = currentLitePref === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => onChangeLiteMode(opt.value)}
+                              className={`min-h-9 rounded-lg px-2.5 text-xs font-medium transition-colors ${
+                                selected
+                                  ? 'bg-[var(--ph-btn-primary-bg)] text-[var(--ph-btn-primary-fg)]'
+                                  : 'text-[var(--ph-text-muted)] hover:bg-[var(--ph-hover)] hover:text-[var(--ph-text)]'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
               </section>
 
               {/* Seção: Idioma Preferido */}

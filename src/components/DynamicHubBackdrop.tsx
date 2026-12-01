@@ -3,6 +3,7 @@ import type { PlatformConfig } from '../config/platforms';
 import { getImageUrl, handleTmdbImageError, type TmdbImageSize } from '../services/tmdb';
 import type { MediaItem } from '../types/media';
 import { useAmbientRgb } from '../utils/ambientColor';
+import { useLiteModeActive } from '../utils/liteMode';
 import { PlatformLogo, type HubLogoId } from './PlatformLogos';
 
 interface DynamicHubBackdropProps {
@@ -74,16 +75,17 @@ export const DynamicHubBackdrop = memo(function DynamicHubBackdrop({
   variant,
   platformTheme,
 }: DynamicHubBackdropProps) {
+  const liteMode = useLiteModeActive();
   const rawPath = activeItem?.backdrop_path || activeItem?.poster_path || null;
   const imageSize: TmdbImageSize = activeItem?.backdrop_path ? 'w1280' : 'w500';
-  const activeUrl = rawPath ? getImageUrl(rawPath, imageSize) : null;
-  const ambientRgb = useAmbientRgb(activeUrl, Boolean(activeUrl));
+  const activeUrl = !liteMode && rawPath ? getImageUrl(rawPath, imageSize) : null;
+  const ambientRgb = useAmbientRgb(activeUrl, !liteMode && Boolean(activeUrl));
 
   // Mantém até 2 camadas sobrepostas (anterior + atual) para crossfade sem nunca piscar preto
   const [layers, setLayers] = useState<BackdropLayer[]>([]);
 
   useEffect(() => {
-    if (!activeUrl || !rawPath) return;
+    if (liteMode || !activeUrl || !rawPath) return;
     const nextKey = `${activeItem?.media_type ?? 'm'}-${activeItem?.id ?? '0'}-${rawPath}`;
 
     setLayers((prev) => {
@@ -132,6 +134,22 @@ export const DynamicHubBackdrop = memo(function DynamicHubBackdrop({
   const brandPrimaryRgb = platformTheme?.primaryRgb || '229, 229, 234';
   const brandSecondaryRgb = platformTheme?.secondaryRgb || '161, 161, 170';
   const brandVeilRgb = platformTheme?.veilRgb || '12, 12, 16';
+
+  if (liteMode) {
+    const liteBg =
+      variant === 'anime'
+        ? '#0B0914'
+        : variant === 'kids'
+          ? '#081421'
+          : `rgb(${brandVeilRgb})`;
+    return (
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 select-none"
+        style={{ backgroundColor: liteBg }}
+      />
+    );
+  }
 
   return (
     <div

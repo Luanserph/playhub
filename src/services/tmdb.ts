@@ -8,6 +8,7 @@ import type {
     MediaType,
     SeasonDetails,
 } from '../types/media';
+import { isLiteModeActive } from '../utils/liteMode';
 import { resolveLanguageConfig } from '../utils/locale';
 import { getApiBaseUrl, hasBackendServer, smartFetch } from './api';
 
@@ -223,16 +224,24 @@ export type TmdbImageSize =
     | 'h632'
     | 'original';
 
+function resolveEffectiveImageSize(size: TmdbImageSize): TmdbImageSize {
+    if (!isLiteModeActive()) return size;
+    if (size === 'original' || size === 'w1280') return 'w780';
+    if (size === 'w500') return 'w342';
+    return size;
+}
+
 export function getImageUrl(
     path: string | null | undefined,
     size: TmdbImageSize = 'w500'
 ): string | null {
     if (!path) return null;
+    const effectiveSize = resolveEffectiveImageSize(size);
     const normalizedPath = path.startsWith('/') ? path : `/${path}`;
     if (!hasBackendServer()) {
-        return `${DIRECT_TMDB_IMAGE_BASE}/${size}${normalizedPath}`;
+        return `${DIRECT_TMDB_IMAGE_BASE}/${effectiveSize}${normalizedPath}`;
     }
-    return `${getApiBaseUrl()}/api/tmdb-image/${size}${normalizedPath}`;
+    return `${getApiBaseUrl()}/api/tmdb-image/${effectiveSize}${normalizedPath}`;
 }
 
 export function getDirectImageUrl(
@@ -240,8 +249,9 @@ export function getDirectImageUrl(
     size: TmdbImageSize = 'w500'
 ): string | null {
     if (!path) return null;
+    const effectiveSize = resolveEffectiveImageSize(size);
     const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-    return `${DIRECT_TMDB_IMAGE_BASE}/${size}${normalizedPath}`;
+    return `${DIRECT_TMDB_IMAGE_BASE}/${effectiveSize}${normalizedPath}`;
 }
 
 export function handleTmdbImageError(

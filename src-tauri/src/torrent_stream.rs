@@ -1,46 +1,80 @@
+#[cfg(feature = "p2p")]
 use std::collections::HashSet;
+#[cfg(feature = "p2p")]
 use std::io::SeekFrom;
+#[cfg(feature = "p2p")]
 use std::path::{Path, PathBuf};
+#[cfg(feature = "p2p")]
 use std::sync::Arc;
+#[cfg(feature = "p2p")]
 use std::time::Duration;
 
+#[cfg(feature = "p2p")]
 use axum::body::Body;
+#[cfg(feature = "p2p")]
 use axum::extract::State;
+#[cfg(feature = "p2p")]
 use axum::response::IntoResponse;
+#[cfg(feature = "p2p")]
 use axum::routing::get;
+#[cfg(feature = "p2p")]
 use axum::Router;
+#[cfg(feature = "p2p")]
 use bytes::Bytes;
+#[cfg(feature = "p2p")]
 use http::{HeaderMap, HeaderValue, StatusCode};
+#[cfg(feature = "p2p")]
 use librqbit::{
     AddTorrent, AddTorrentOptions, DhtSessionConfig, ManagedTorrent, Session, SessionOptions,
 };
 use serde::Serialize;
+#[cfg(feature = "p2p")]
 use tauri::Manager;
+#[cfg(feature = "p2p")]
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt};
+#[cfg(feature = "p2p")]
 use tokio::net::TcpListener;
+#[cfg(feature = "p2p")]
 use tokio::sync::{oneshot, Mutex};
+#[cfg(feature = "p2p")]
 use tokio_util::io::ReaderStream;
 
+#[cfg(feature = "p2p")]
 const CACHE_SUBDIR: &str = "torrent_stream_cache";
+#[cfg(feature = "p2p")]
 const METADATA_TIMEOUT_SECS: u64 = 45;
 
+#[cfg(feature = "p2p")]
 const VIDEO_EXTENSIONS: &[&str] = &["mp4", "mkv", "webm", "avi", "mov", "m4v", "ts"];
 
+#[cfg(feature = "p2p")]
 struct ActiveTorrentStream {
     session: Arc<Session>,
     shutdown_tx: Option<oneshot::Sender<()>>,
     cache_dir: PathBuf,
 }
 
+#[cfg(feature = "p2p")]
 pub struct TorrentStreamManager {
     active: Mutex<Option<ActiveTorrentStream>>,
 }
 
+#[cfg(feature = "p2p")]
 impl TorrentStreamManager {
     pub fn new() -> Self {
         Self {
             active: Mutex::new(None),
         }
+    }
+}
+
+#[cfg(not(feature = "p2p"))]
+pub struct TorrentStreamManager;
+
+#[cfg(not(feature = "p2p"))]
+impl TorrentStreamManager {
+    pub fn new() -> Self {
+        Self
     }
 }
 
@@ -53,6 +87,7 @@ pub struct TorrentStreamInfo {
     pub content_type: String,
 }
 
+#[cfg(feature = "p2p")]
 #[derive(Clone)]
 struct HttpStreamState {
     handle: Arc<ManagedTorrent>,
@@ -60,6 +95,7 @@ struct HttpStreamState {
     content_type: &'static str,
 }
 
+#[cfg(feature = "p2p")]
 fn infer_video_content_type(file_name: &str) -> &'static str {
     let ext = Path::new(file_name)
         .extension()
@@ -78,6 +114,7 @@ fn infer_video_content_type(file_name: &str) -> &'static str {
     }
 }
 
+#[cfg(feature = "p2p")]
 fn is_video_file(file_name: &str) -> bool {
     let ext = Path::new(file_name)
         .extension()
@@ -87,6 +124,7 @@ fn is_video_file(file_name: &str) -> bool {
     VIDEO_EXTENSIONS.contains(&ext.as_str())
 }
 
+#[cfg(feature = "p2p")]
 fn sanitize_stream_filename(file_name: &str) -> String {
     let sanitized: String = file_name
         .chars()
@@ -106,6 +144,7 @@ fn sanitize_stream_filename(file_name: &str) -> String {
     }
 }
 
+#[cfg(feature = "p2p")]
 fn resolve_cache_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let base = app
         .path()
@@ -114,6 +153,7 @@ fn resolve_cache_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(base.join(CACHE_SUBDIR))
 }
 
+#[cfg(feature = "p2p")]
 async fn stop_and_wipe_active(manager: &TorrentStreamManager, fallback_cache_dir: Option<PathBuf>) {
     let prev = {
         let mut guard = manager.active.lock().await;
@@ -136,6 +176,7 @@ async fn stop_and_wipe_active(manager: &TorrentStreamManager, fallback_cache_dir
     }
 }
 
+#[cfg(feature = "p2p")]
 fn parse_range_header(headers: &HeaderMap, total_len: u64) -> Option<(u64, Option<u64>)> {
     let raw = headers.get(http::header::RANGE)?.to_str().ok()?;
     let range_spec = raw.strip_prefix("bytes=")?;
@@ -161,6 +202,7 @@ fn parse_range_header(headers: &HeaderMap, total_len: u64) -> Option<(u64, Optio
     Some((start, end))
 }
 
+#[cfg(feature = "p2p")]
 async fn handle_http_stream(
     State(state): State<HttpStreamState>,
     headers: HeaderMap,
@@ -240,6 +282,7 @@ async fn handle_http_stream(
     }
 }
 
+#[cfg(feature = "p2p")]
 #[tauri::command]
 pub async fn start_torrent_stream(
     app: tauri::AppHandle,
@@ -375,6 +418,20 @@ pub async fn start_torrent_stream(
     })
 }
 
+#[cfg(not(feature = "p2p"))]
+#[tauri::command]
+pub async fn start_torrent_stream(
+    _app: tauri::AppHandle,
+    _state: tauri::State<'_, TorrentStreamManager>,
+    _magnet: String,
+) -> Result<TorrentStreamInfo, String> {
+    Err(
+        "PlayHub Lite: streaming P2P local não incluído nesta edição. Utilize o player Embed ou o Servidor LAN do PC."
+            .to_string(),
+    )
+}
+
+#[cfg(feature = "p2p")]
 #[tauri::command]
 pub async fn stop_torrent_stream(
     app: tauri::AppHandle,
@@ -385,8 +442,21 @@ pub async fn stop_torrent_stream(
     Ok(())
 }
 
+#[cfg(not(feature = "p2p"))]
+#[tauri::command]
+pub async fn stop_torrent_stream(
+    _app: tauri::AppHandle,
+    _state: tauri::State<'_, TorrentStreamManager>,
+) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(feature = "p2p")]
 pub async fn cleanup_on_exit(app: &tauri::AppHandle) {
     let state = app.state::<TorrentStreamManager>();
     let cache_dir = resolve_cache_dir(app).ok();
     stop_and_wipe_active(&state, cache_dir).await;
 }
+
+#[cfg(not(feature = "p2p"))]
+pub async fn cleanup_on_exit(_app: &tauri::AppHandle) {}

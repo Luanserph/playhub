@@ -61,6 +61,7 @@ import {
 } from './services/playerApi';
 import {
   getMediaKey,
+  isLiteModeActive,
   usePlayHubStorage,
   type WatchHistoryEntry,
 } from './services/storage';
@@ -133,6 +134,7 @@ export default function App() {
     setLanguage,
     setDownloadDir,
     setAmbientShowcaseEnabled,
+    setLiteMode,
     updatePlaybackPreference,
     updateSourcePreference,
     exportBackupJson,
@@ -143,6 +145,7 @@ export default function App() {
     () => resolveLanguageConfig(preferences.language),
     [preferences.language]
   );
+  const liteModeActive = isLiteModeActive(preferences.liteMode ?? 'auto');
 
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [activePlatform, setActivePlatform] = useState<PlatformId | null>(null);
@@ -467,6 +470,7 @@ export default function App() {
   // Descanso de Tela automático (Ambient Showcase) após 90s de inatividade fora do player
   useEffect(() => {
     if (
+      liteModeActive ||
       preferences.ambientShowcaseEnabled === false ||
       activeSession ||
       ambientOpen ||
@@ -498,7 +502,7 @@ export default function App() {
       if (idleTimer !== null) window.clearTimeout(idleTimer);
       events.forEach((ev) => window.removeEventListener(ev, resetTimer));
     };
-  }, [preferences.ambientShowcaseEnabled, activeSession, ambientOpen, trending.length]);
+  }, [liteModeActive, preferences.ambientShowcaseEnabled, activeSession, ambientOpen, trending.length]);
 
   // Atalho global Ctrl+K / Cmd+K para abrir a busca Spotlight (desabilitado com o player aberto)
   useEffect(() => {
@@ -1282,6 +1286,7 @@ export default function App() {
               window.setTimeout(() => void refreshDownloads(), 700);
             }}
             onChangeAmbientShowcase={setAmbientShowcaseEnabled}
+            onChangeLiteMode={setLiteMode}
             onLaunchAmbientShowcase={() => setAmbientOpen(true)}
             onExportBackup={exportBackupJson}
             onImportBackup={importBackupJson}

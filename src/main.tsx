@@ -2,9 +2,11 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import { applyPlatformDocumentClasses, isTauriRuntime } from './services/platform';
+import { applyLiteModeToDocument } from './utils/liteMode';
 import App from './App.tsx';
 
 applyPlatformDocumentClasses();
+applyLiteModeToDocument();
 
 // Registra o Service Worker leve do PWA APENAS no modo Web (nunca dentro do Tauri)
 if (

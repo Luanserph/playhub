@@ -4,6 +4,7 @@ import { Star } from 'lucide-react';
 import { getImageUrl, handleTmdbImageError } from '../services/tmdb';
 import type { MediaItem } from '../types/media';
 import { useAmbientRgb } from '../utils/ambientColor';
+import { useLiteModeActive } from '../utils/liteMode';
 
 interface AmbientShowcaseProps {
   open: boolean;
@@ -14,6 +15,7 @@ interface AmbientShowcaseProps {
 const SLIDE_DURATION_MS = 12000;
 
 export function AmbientShowcase({ open, items, onClose }: AmbientShowcaseProps) {
+  const liteMode = useLiteModeActive();
   const featured = useMemo(
     () => items.filter((it) => Boolean(it.backdrop_path)).slice(0, 12),
     [items]
@@ -27,7 +29,7 @@ export function AmbientShowcase({ open, items, onClose }: AmbientShowcaseProps) 
   const safeIdx = featured.length > 0 ? index % featured.length : 0;
   const current = featured[safeIdx];
   const backdropUrl = current ? getImageUrl(current.backdrop_path, 'w1280') : null;
-  const ambientRgb = useAmbientRgb(backdropUrl, open && Boolean(backdropUrl));
+  const ambientRgb = useAmbientRgb(backdropUrl, open && !liteMode && Boolean(backdropUrl));
 
   useEffect(() => {
     if (!open) return;
@@ -54,12 +56,12 @@ export function AmbientShowcase({ open, items, onClose }: AmbientShowcaseProps) 
   }, [open, onClose]);
 
   useEffect(() => {
-    if (!open || featured.length <= 1) return;
+    if (!open || liteMode || featured.length <= 1) return;
     const timer = window.setInterval(() => {
       setIndex((prev) => (prev + 1) % featured.length);
     }, SLIDE_DURATION_MS);
     return () => window.clearInterval(timer);
-  }, [open, featured.length]);
+  }, [open, liteMode, featured.length]);
 
   useEffect(() => {
     if (!open) return;
@@ -98,19 +100,21 @@ export function AmbientShowcase({ open, items, onClose }: AmbientShowcaseProps) 
               exit={{ opacity: 0 }}
               transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1] }}
               onError={(e) => handleTmdbImageError(e, current.backdrop_path, 'w1280')}
-              className="animate-ken-burns absolute inset-0 h-full w-full object-cover object-center"
+              className={`${liteMode ? '' : 'animate-ken-burns '}absolute inset-0 h-full w-full object-cover object-center`}
             />
           )}
         </AnimatePresence>
 
-        {/* Brilho ambiente sutil da paleta do filme */}
-        <div
-          className="pointer-events-none absolute inset-0 transition-all duration-700"
-          style={{
-            background:
-              'radial-gradient(ellipse 80% 60% at 15% 85%, rgba(var(--ambient-rgb), 0.25) 0%, transparent 70%)',
-          }}
-        />
+        {/* Brilho ambiente sutil da paleta do filme (desativado no Modo Lite) */}
+        {!liteMode && (
+          <div
+            className="pointer-events-none absolute inset-0 transition-all duration-700"
+            style={{
+              background:
+                'radial-gradient(ellipse 80% 60% at 15% 85%, rgba(var(--ambient-rgb), 0.25) 0%, transparent 70%)',
+            }}
+          />
+        )}
         <div
           className="pointer-events-none absolute inset-0"
           style={{

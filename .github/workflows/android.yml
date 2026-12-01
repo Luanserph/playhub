@@ -29,10 +29,10 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Rust stable (aarch64-linux-android)
+      - name: Setup Rust stable (aarch64 + armv7)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
@@ -65,10 +65,7 @@ jobs:
       - name: Patch AndroidManifest.xml and inject Kotlin video bridge
         run: node scripts/patch-android.cjs
 
-      - name: Build Android APK (aarch64 release)
-        run: npx tauri android build --apk --target aarch64 --verbose
-
-      - name: Align and sign Android Release APK
+      - name: Build, align and sign 3 Android Release APKs (arm64, armv7, lite-armv7)
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -91,7 +88,7 @@ jobs:
           fi
 
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/playhub-release.keystore
-          trap 'rm -f /tmp/playhub-release.keystore PlayHub-android-arm64-aligned.apk' EXIT
+          trap 'rm -f /tmp/playhub-release.keystore PlayHub-aligned-tmp.apk' EXIT
 
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
           if [ -z "$BUILD_TOOLS" ]; then
@@ -100,39 +97,70 @@ jobs:
           fi
           echo "Using build-tools: $BUILD_TOOLS"
 
-          echo "=== APKs encontrados em outputs/apk ==="
-          find src-tauri/gen/android/app/build/outputs/apk -type f -name "*.apk" || true
+          APK_OUT_DIR="src-tauri/gen/android/app/build/outputs/apk"
 
-          RAW_APK=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name "*release*.apk" | head -n 1)
-          if [ -z "$RAW_APK" ]; then
-            echo "APK release não encontrado em src-tauri/gen/android/app/build/outputs/apk/" >&2
-            exit 1
-          fi
-          echo "Found raw APK: $RAW_APK"
+          sign_latest_apk() {
+            local OUTPUT_NAME="$1"
+            echo "=== APKs encontrados para ${OUTPUT_NAME} ==="
+            find "$APK_OUT_DIR" -type f -name "*.apk" || true
 
-          "$BUILD_TOOLS/zipalign" -p -f -v 4 "$RAW_APK" PlayHub-android-arm64-aligned.apk
-          "$BUILD_TOOLS/apksigner" sign \
-            --ks /tmp/playhub-release.keystore \
-            --ks-key-alias "$ANDROID_KEY_ALIAS" \
-            --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" \
-            --out PlayHub-android-arm64.apk \
-            PlayHub-android-arm64-aligned.apk
+            local RAW_APK
+            RAW_APK=$(find "$APK_OUT_DIR" -type f -name "*release*.apk" | head -n 1)
+            if [ -z "$RAW_APK" ]; then
+              echo "APK release não encontrado em $APK_OUT_DIR para ${OUTPUT_NAME}" >&2
+              exit 1
+            fi
+            echo "Found raw APK: $RAW_APK"
 
-          "$BUILD_TOOLS/apksigner" verify --verbose PlayHub-android-arm64.apk
+            rm -f PlayHub-aligned-tmp.apk "$OUTPUT_NAME"
+            "$BUILD_TOOLS/zipalign" -p -f -v 4 "$RAW_APK" PlayHub-aligned-tmp.apk
+            "$BUILD_TOOLS/apksigner" sign \
+              --ks /tmp/playhub-release.keystore \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" \
+              --out "$OUTPUT_NAME" \
+              PlayHub-aligned-tmp.apk
 
-      - name: Upload signed Android APK artifact
+            "$BUILD_TOOLS/apksigner" verify --verbose "$OUTPUT_NAME"
+            ls -lh "$OUTPUT_NAME"
+          }
+
+          # 1. APK 64-bit Completo (celulares modernos — preserva nome para auto-updater)
+          rm -rf "$APK_OUT_DIR"
+          npx tauri android build --apk --target aarch64 --verbose
+          sign_latest_apk "PlayHub-android-arm64.apk"
+
+          # 2. APK 32-bit Completo (TV boxes / aparelhos 32-bit com P2P)
+          rm -rf "$APK_OUT_DIR"
+          npx tauri android build --apk --target armv7 --verbose
+          sign_latest_apk "PlayHub-android-armv7.apk"
+
+          # 3. APK 32-bit Lite sem librqbit (Fire TV Stick / Fire OS 7 / aparelhos modestos)
+          rm -rf "$APK_OUT_DIR"
+          npx tauri android build --apk --target armv7 -- --no-default-features
+          sign_latest_apk "PlayHub-android-lite-armv7.apk"
+
+      - name: Upload signed Android APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: playhub-android-arm64-apk
-          path: PlayHub-android-arm64.apk
+          name: playhub-android-apks
+          path: |
+            PlayHub-android-arm64.apk
+            PlayHub-android-armv7.apk
+            PlayHub-android-lite-armv7.apk
           if-no-files-found: error
 
-      - name: Attach signed APK to GitHub Release
+      - name: Attach signed APKs to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          APK_PATH=$(find . -maxdepth 5 -name "PlayHub-android-arm64.apk" | head -n 1)
-          test -n "$APK_PATH"
+          for APK in PlayHub-android-arm64.apk PlayHub-android-armv7.apk PlayHub-android-lite-armv7.apk; do
+            test -f "$APK"
+          done
           gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 || gh release create "${GITHUB_REF_NAME}" --title "PlayHub ${GITHUB_REF_NAME}" --notes "Release ${GITHUB_REF_NAME}" --latest
-          gh release upload "${GITHUB_REF_NAME}" "$APK_PATH" --clobber
+          gh release upload "${GITHUB_REF_NAME}" \
+            PlayHub-android-arm64.apk \
+            PlayHub-android-armv7.apk \
+            PlayHub-android-lite-armv7.apk \
+            --clobber

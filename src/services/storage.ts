@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MediaItem, PlayRequest } from '../types/media';
+import {
+  applyLiteModeToDocument,
+  detectAutoLiteMode,
+  isLiteModeActive,
+  useLiteModeActive,
+  type LiteModePreference,
+} from '../utils/liteMode';
 import type { LanguagePreference } from '../utils/locale';
 import {
   fetchWithBootRetry,
@@ -16,6 +23,13 @@ import { setRuntimeTmdbKey } from './tmdb';
 export type ThemeMode = 'dark' | 'light';
 export type DefaultPlayerMode = 'embed' | 'native';
 export type SubtitleSize = 'sm' | 'md' | 'lg';
+export {
+  applyLiteModeToDocument,
+  detectAutoLiteMode,
+  isLiteModeActive,
+  useLiteModeActive,
+  type LiteModePreference,
+};
 
 export interface PlaybackPreferences {
   defaultPlayerMode: DefaultPlayerMode;
@@ -38,6 +52,7 @@ export interface UserPreferences {
   sources: SourcePreferences;
   downloadDir?: string;
   ambientShowcaseEnabled?: boolean;
+  liteMode?: LiteModePreference;
 }
 
 export interface AddonEntry {
@@ -98,6 +113,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   },
   downloadDir: '',
   ambientShowcaseEnabled: true,
+  liteMode: 'auto',
 };
 
 export function getMediaKey(item: Pick<MediaItem, 'media_type' | 'id'>): string {
@@ -386,6 +402,10 @@ function normalizePreferences(
     },
     downloadDir: typeof saved?.downloadDir === 'string' ? saved.downloadDir : '',
     ambientShowcaseEnabled: saved?.ambientShowcaseEnabled ?? true,
+    liteMode:
+      saved?.liteMode === 'on' || saved?.liteMode === 'off' || saved?.liteMode === 'auto'
+        ? saved.liteMode
+        : 'auto',
   };
 }
 
@@ -522,6 +542,10 @@ export function usePlayHubStorage() {
   useEffect(() => {
     applyThemeToDocument(preferences.theme);
   }, [preferences.theme]);
+
+  useEffect(() => {
+    applyLiteModeToDocument(preferences.liteMode ?? 'auto');
+  }, [preferences.liteMode]);
 
   // 1. Ao iniciar o app, carrega de GET /api/config e faz merge seguro com localStorage
   useEffect(() => {
@@ -932,6 +956,15 @@ export function usePlayHubStorage() {
     });
   }, []);
 
+  const setLiteMode = useCallback((liteMode: LiteModePreference) => {
+    applyLiteModeToDocument(liteMode);
+    setPreferencesState((prev) => {
+      const next: UserPreferences = { ...prev, liteMode };
+      savePreferences(next);
+      return next;
+    });
+  }, []);
+
   const updatePlaybackPreference = useCallback(
     <K extends keyof PlaybackPreferences>(key: K, value: PlaybackPreferences[K]) => {
       setPreferencesState((prev) => {
@@ -1086,6 +1119,7 @@ export function usePlayHubStorage() {
     setLanguage,
     setDownloadDir,
     setAmbientShowcaseEnabled,
+    setLiteMode,
     updatePlaybackPreference,
     updateSourcePreference,
     exportBackupJson,
