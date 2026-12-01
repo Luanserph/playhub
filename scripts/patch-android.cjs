@@ -108,7 +108,12 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 
 private val PLAYHUB_AD_DOMAINS = setOf(
     "doubleclick.net",
@@ -136,6 +141,23 @@ private val PLAYHUB_AD_DOMAINS = setOf(
     "mgid.com"
 )
 
+private val ADGUARD_BYPASS_DOMAINS = setOf(
+    "imdb.su",
+    "themoviedb.org",
+    "tmdb.org",
+    "youtube.com",
+    "youtu.be",
+    "youtube-nocookie.com",
+    "googlevideo.com",
+    "ytimg.com",
+    "fonts.googleapis.com",
+    "fonts.gstatic.com",
+    "dns.adguard-dns.com"
+)
+
+private val adGuardDnsCache = ConcurrentHashMap<String, Boolean>()
+private const val ADGUARD_CACHE_MAX_SIZE = 2000
+
 private fun isPlayHubAdHost(rawHost: String?): Boolean {
     val host = rawHost?.lowercase()?.trim() ?: return false
     if (host.isEmpty()) return false
@@ -158,6 +180,71 @@ private fun isPrivateLanOrLoopbackHost(host: String): Boolean {
         }
     }
     return false
+}
+
+private fun shouldSkipAdGuardLookup(host: String): Boolean {
+    if (isPrivateLanOrLoopbackHost(host)) return true
+    if (host.all { it.isDigit() || it == '.' }) return true
+    return ADGUARD_BYPASS_DOMAINS.any { domain ->
+        host == domain || host.endsWith(".$domain")
+    }
+}
+
+private fun isBlockedByAdGuardDns(rawHost: String?): Boolean {
+    val host = rawHost?.lowercase()?.trim() ?: return false
+    if (host.isEmpty() || shouldSkipAdGuardLookup(host)) return false
+
+    adGuardDnsCache[host]?.let { return it }
+
+    var conn: HttpURLConnection? = null
+    return try {
+        val encoded = URLEncoder.encode(host, "UTF-8")
+        val url = URL("https://dns.adguard-dns.com/resolve?name=$encoded&type=A")
+        conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 1200
+            readTimeout = 1200
+            setRequestProperty("Accept", "application/dns-json")
+        }
+        if (conn.responseCode != HttpURLConnection.HTTP_OK) {
+            return false
+        }
+        val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val json = JSONObject(body)
+        val status = json.optInt("Status", 0)
+        val answers = json.optJSONArray("Answer")
+
+        var blocked = status != 0 || answers == null || answers.length() == 0
+        if (!blocked && answers != null) {
+            var hasValidARecord = false
+            for (i in 0 until answers.length()) {
+                val rec = answers.optJSONObject(i) ?: continue
+                val recType = rec.optInt("type", -1)
+                val data = rec.optString("data", "").trim()
+                if (data == "0.0.0.0" || data == "::") {
+                    blocked = true
+                    break
+                }
+                if (recType == 1 && data.isNotEmpty()) {
+                    hasValidARecord = true
+                }
+            }
+            if (!blocked && !hasValidARecord) {
+                blocked = true
+            }
+        }
+
+        if (adGuardDnsCache.size >= ADGUARD_CACHE_MAX_SIZE) {
+            adGuardDnsCache.clear()
+        }
+        adGuardDnsCache[host] = blocked
+        blocked
+    } catch (_: Exception) {
+        // Fail-open em caso de timeout/rede para nunca travar a reprodução legítima
+        false
+    } finally {
+        conn?.disconnect()
+    }
 }
 
 private fun isAllowedMainFrameNavigation(uri: Uri?): Boolean {
@@ -188,7 +275,7 @@ class PlayHubAdBlockWebViewClient(private val delegate: WebViewClient?) : WebVie
         request: WebResourceRequest?
     ): WebResourceResponse? {
         val host = request?.url?.host
-        if (isPlayHubAdHost(host)) {
+        if (isPlayHubAdHost(host) || isBlockedByAdGuardDns(host)) {
             return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
         }
         return delegate?.shouldInterceptRequest(view, request)

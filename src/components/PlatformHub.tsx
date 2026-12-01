@@ -13,6 +13,7 @@ import { useAmbientRgb } from '../utils/ambientColor';
 import { DynamicHubBackdrop } from './DynamicHubBackdrop';
 import { MediaCard } from './MediaCard';
 import { MediaRow } from './MediaRow';
+import { PlatformLogo } from './PlatformLogos';
 
 type PlatformFormat = 'all' | 'movie' | 'tv';
 
@@ -660,7 +661,7 @@ export function PlatformHub({
               })}
             </div>
 
-            {/* Pílulas rápidas para trocar de plataforma */}
+            {/* Pílulas rápidas com logos SVG para trocar de plataforma */}
             <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0">
               {STREAMING_PLATFORMS.map((p) => {
                 const active = p.id === platform.id;
@@ -669,21 +670,27 @@ export function PlatformHub({
                     key={p.id}
                     type="button"
                     onClick={() => onSelectPlatform(p.id)}
+                    title={p.name}
+                    data-active={active ? 'true' : undefined}
                     style={
-                      active
-                        ? {
-                            borderColor: `rgba(${p.primaryRgb}, 0.65)`,
-                            backgroundColor: `rgba(${p.primaryRgb}, 0.22)`,
-                          }
-                        : undefined
+                      {
+                        '--brand-color': p.accentHex,
+                        '--brand-rgb': p.primaryRgb,
+                        ...(active
+                          ? { backgroundColor: `rgba(${p.primaryRgb}, 0.18)` }
+                          : {}),
+                      } as CSSProperties
                     }
-                    className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-semibold transition-all ${
+                    className={`ph-brand-tile flex h-9 shrink-0 items-center justify-center rounded-xl border px-3 transition-all duration-300 focus:outline-none ${
                       active
                         ? 'text-white'
-                        : 'border-white/10 bg-white/[0.05] text-zinc-300 hover:border-white/25 hover:text-white'
+                        : 'border-white/10 bg-white/[0.04] text-white/70 hover:bg-white/[0.08]'
                     }`}
                   >
-                    {p.shortName}
+                    <PlatformLogo
+                      id={p.id}
+                      className="ph-brand-logo h-5 max-w-[84px] w-auto transition-all duration-300"
+                    />
                   </button>
                 );
               })}

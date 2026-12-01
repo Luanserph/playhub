@@ -3,6 +3,7 @@ import type { PlatformConfig } from '../config/platforms';
 import { getImageUrl, handleTmdbImageError, type TmdbImageSize } from '../services/tmdb';
 import type { MediaItem } from '../types/media';
 import { useAmbientRgb } from '../utils/ambientColor';
+import { PlatformLogo, type HubLogoId } from './PlatformLogos';
 
 interface DynamicHubBackdropProps {
   activeItem: MediaItem | null;
@@ -254,18 +255,9 @@ export const DynamicHubBackdrop = memo(function DynamicHubBackdrop({
         </>
       )}
 
-      {/* CAMADA 3: Textura Temática */}
-      {variant === 'anime' ? (
-        <>
-          <div className="ph-manga-halftone absolute inset-0 opacity-[0.04]" />
-          <div
-            className="absolute -right-6 bottom-6 font-black leading-none tracking-tighter text-fuchsia-200 opacity-[0.06] sm:right-10 sm:bottom-10"
-            style={{ fontSize: 'clamp(7rem, 22vw, 18rem)' }}
-          >
-            アニメ
-          </div>
-        </>
-      ) : variant === 'kids' ? (
+      {/* CAMADA 3: Textura Temática + Logo SVG Desfocada Animada no plano de fundo */}
+      {variant === 'anime' && <div className="ph-manga-halftone absolute inset-0 opacity-[0.04]" />}
+      {variant === 'kids' && (
         <svg
           className="absolute inset-0 h-full w-full text-sky-100 opacity-[0.06]"
           viewBox="0 0 1440 900"
@@ -294,17 +286,46 @@ export const DynamicHubBackdrop = memo(function DynamicHubBackdrop({
           <circle cx="420" cy="540" r="28" />
           <circle cx="1280" cy="640" r="46" />
         </svg>
-      ) : (
-        <div
-          className="absolute -right-4 bottom-6 font-black uppercase leading-none tracking-[-0.04em] opacity-[0.055] sm:right-10 sm:bottom-10"
-          style={{
-            fontSize: 'clamp(4.5rem, 15vw, 13rem)',
-            color: platformTheme?.accentHex || '#FFFFFF',
-          }}
-        >
-          {platformTheme?.watermark || 'PLAYHUB'}
-        </div>
       )}
+
+      {/* Logo SVG desfocada e animada (entre a arte/aurora e as partículas) */}
+      {(() => {
+        const logoId: HubLogoId =
+          variant === 'anime'
+            ? 'anime'
+            : variant === 'kids'
+              ? 'kids'
+              : platformTheme?.id ?? 'netflix';
+        const logoColor =
+          variant === 'anime'
+            ? '#E879F9'
+            : variant === 'kids'
+              ? '#38BDF8'
+              : platformTheme?.accentHex || '#FFFFFF';
+        const logoGlowRgb =
+          variant === 'anime'
+            ? '217, 70, 239'
+            : variant === 'kids'
+              ? '56, 189, 248'
+              : brandPrimaryRgb;
+
+        return (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-end overflow-hidden pr-[4vw] pt-[12vh] sm:pr-[7vw]">
+            <div
+              className="animate-brand-float opacity-[0.11] blur-[5px]"
+              style={{
+                color: logoColor,
+                filter: `blur(5px) drop-shadow(0 0 38px rgba(${logoGlowRgb}, 0.55))`,
+              }}
+            >
+              <PlatformLogo
+                id={logoId}
+                className="h-[clamp(110px,22vw,290px)] w-auto max-w-[82vw]"
+              />
+            </div>
+          </div>
+        );
+      })()}
 
       {/* CAMADA 4: Partículas Flutuantes CSS/SVG */}
       <div className="absolute inset-0 overflow-hidden">

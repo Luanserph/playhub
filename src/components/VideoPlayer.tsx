@@ -201,7 +201,7 @@ export function VideoPlayer({
     'resolving' | 'empty' | 'loading-stream' | 'ready' | 'error'
   >(initialMode === 'embed' ? 'ready' : 'resolving');
   const [playerMode, setPlayerMode] = useState<PlayerMode>(initialMode);
-  const [blockPopups, setBlockPopups] = useState(true);
+  const [blockPopups, setBlockPopups] = useState(false);
   const [embedOverlayOpen, setEmbedOverlayOpen] = useState(false);
   const [embedNotice, setEmbedNotice] = useState<string | null>(null);
   const [emptyReason, setEmptyReason] = useState<ResolveReason | null>(null);
@@ -2772,7 +2772,7 @@ export function VideoPlayer({
                   </button>
                 )}
 
-                {/* Toggle compacto Proteção anti-anúncios/pop-ups (ativado por padrão no modo Embed) */}
+                {/* Toggle compacto Trava Extra Sandbox (proteção nativa + AdGuard DNS já ativa por padrão) */}
                 {playerMode === 'embed' && (
                   <button
                     type="button"
@@ -2781,8 +2781,8 @@ export function VideoPlayer({
                         const next = !prev;
                         setEmbedNotice(
                           next
-                            ? 'Proteção anti-pop-up ativada no Embed.'
-                            : 'Proteção desativada — o servidor externo pode exibir anúncios ou pop-ups.'
+                            ? 'Trava extra Sandbox ativada (se o vídeo não iniciar, desligue esta opção).'
+                            : 'Sandbox desligado — proteção nativa contra pop-ups e AdGuard DNS continuam ativos.'
                         );
                         return next;
                       });
@@ -2790,18 +2790,18 @@ export function VideoPlayer({
                     aria-pressed={blockPopups}
                     title={
                       blockPopups
-                        ? 'Proteção ativa contra pop-ups e redirecionamentos do servidor externo. Desligar pode liberar anúncios.'
-                        : 'Proteção desligada: o servidor externo pode exibir anúncios/pop-ups. Clique para reativar.'
+                        ? 'Trava extra Sandbox ativa (pode impedir alguns players externos de iniciar). A proteção nativa + AdGuard DNS já bloqueia anúncios automaticamente.'
+                        : 'Proteção nativa anti-pop-up + AdGuard DNS já ativa automaticamente. Clique para ativar trava extra Sandbox se necessário.'
                     }
                     className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] font-medium transition-colors ${
                       blockPopups
-                        ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
-                        : 'border-amber-400/35 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                        ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                        : 'border-white/15 bg-[#121215]/90 text-white/80 hover:bg-white/10 hover:text-white'
                     }`}
                   >
-                    <Shield className="h-3.5 w-3.5" />
+                    <Shield className={`h-3.5 w-3.5 ${blockPopups ? 'text-emerald-300' : 'text-emerald-400/80'}`} />
                     <span className="hidden sm:inline">
-                      {blockPopups ? 'Anti-Pop-up ON' : 'Anti-Pop-up OFF'}
+                      {blockPopups ? 'Sandbox Extra ON' : 'Proteção DNS'}
                     </span>
                   </button>
                 )}
