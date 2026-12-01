@@ -34,7 +34,7 @@ import {
   stopNativeTorrentStream,
   type NativeTorrentStreamInfo,
 } from '../services/nativeTorrent';
-import { isAndroid, isTouchDevice } from '../services/platform';
+import { isAndroid, isDesktopTauri, isTouchDevice } from '../services/platform';
 import { NeuralDubbingController } from '../services/neuralDubbing';
 import {
   openExternalUrl,
@@ -186,6 +186,20 @@ export function VideoPlayer({
   const osdTimerRef = useRef<number | null>(null);
   const userPickedSubRef = useRef(false);
   const closedByPopStateRef = useRef(false);
+  const lastVideoTapRef = useRef<{ time: number; zone: 'left' | 'center' | 'right' }>({
+    time: 0,
+    zone: 'center',
+  });
+  const defaultEstimatedDuration = request.type === 'tv' ? 45 * 60 : 110 * 60;
+  const embedElapsedRef = useRef<number>(
+    initialTimeSeconds && initialTimeSeconds > 0
+      ? initialTimeSeconds
+      : initialProgressPercent && initialProgressPercent > 0
+        ? Math.round((initialProgressPercent / 100) * defaultEstimatedDuration)
+        : 0
+  );
+  const embedDurationRef = useRef<number>(defaultEstimatedDuration);
+  const lastEmbedMsgAtRef = useRef<number>(0);
 
   const isOfflinePlayback = Boolean(request.offlineDownloadId);
   const isAndroidStandalone = isAndroid() && !hasBackendServer();
@@ -526,18 +540,52 @@ export function VideoPlayer({
     [onChangeSubtitleSize, showOsd]
   );
 
+  // Salva progresso imediato no watchHistory ao abrir no Player Externo e retorna startPositionMs (VLC/MX Player)
+  const recordExternalWatchAndGetMs = useCallback((): number => {
+    const fallbackDur = request.type === 'tv' ? 45 * 60 : 110 * 60;
+    const totalDur = effectiveDuration > 0 ? effectiveDuration : fallbackDur;
+    const prevSec =
+      displayTime > 2
+        ? displayTime
+        : initialTimeSeconds && initialTimeSeconds > 0
+          ? initialTimeSeconds
+          : initialProgressPercent && initialProgressPercent > 0
+            ? Math.round((initialProgressPercent / 100) * totalDur)
+            : 0;
+    const savedSec = prevSec > 0 ? prevSec : 30;
+    const pct = Math.max(1, Math.min(99, Math.round((savedSec / totalDur) * 100)));
+    onSaveProgress(item, request, pct, savedSec, totalDur);
+    return prevSec > 2 ? Math.floor(prevSec * 1000) : 0;
+  }, [
+    displayTime,
+    effectiveDuration,
+    initialProgressPercent,
+    initialTimeSeconds,
+    item,
+    onSaveProgress,
+    request,
+  ]);
+
+  const recordExternalWatchRef = useRef(recordExternalWatchAndGetMs);
+  useEffect(() => {
+    recordExternalWatchRef.current = recordExternalWatchAndGetMs;
+  }, [recordExternalWatchAndGetMs]);
+
   const handleOpenExternalPlayer = useCallback(() => {
     setActivePopover(null);
     if (isAndroidStandalone) {
       if (directHttpExternalUrl) {
-        void openExternalVideoUrl(directHttpExternalUrl, request.title).then((handled) => {
-          if (!handled) {
-            setNoAndroidVideoApp(true);
-            setEmbedNotice('Nenhum player de vídeo encontrado — recomendamos o VLC for Android.');
-          } else {
-            setNoAndroidVideoApp(false);
+        const startPosMs = recordExternalWatchAndGetMs();
+        void openExternalVideoUrl(directHttpExternalUrl, request.title, startPosMs).then(
+          (handled) => {
+            if (!handled) {
+              setNoAndroidVideoApp(true);
+              setEmbedNotice('Nenhum player de vídeo encontrado — recomendamos o VLC for Android.');
+            } else {
+              setNoAndroidVideoApp(false);
+            }
           }
-        });
+        );
         return;
       }
       setEmbedNotice(
@@ -548,8 +596,15 @@ export function VideoPlayer({
 
     const targetUrl = directHttpExternalUrl || externalStreamUrl;
     if (!targetUrl) return;
-    void openExternalVideoUrl(targetUrl, request.title);
-  }, [isAndroidStandalone, directHttpExternalUrl, externalStreamUrl, request.title]);
+    const startPosMs = recordExternalWatchAndGetMs();
+    void openExternalVideoUrl(targetUrl, request.title, startPosMs);
+  }, [
+    isAndroidStandalone,
+    directHttpExternalUrl,
+    externalStreamUrl,
+    request.title,
+    recordExternalWatchAndGetMs,
+  ]);
 
   const handleDownloadExternalM3u = useCallback(() => {
     if (!externalStreamUrl) return;
@@ -601,8 +656,17 @@ export function VideoPlayer({
     };
   }, []);
 
-  // Persiste progresso real no watchHistory (considerando seekOffset em transcode FFmpeg)
+  // Persiste progresso real no watchHistory (Player Nativo, Transcode FFmpeg e Modo Embed)
   const flushProgress = useCallback(() => {
+    if (playerMode === 'embed') {
+      const embedPos = embedElapsedRef.current;
+      const embedDur = embedDurationRef.current;
+      if (embedDur <= 0 || embedPos < 5) return;
+      const pct = Math.max(1, Math.min(99, Math.round((embedPos / embedDur) * 100)));
+      onSaveProgress(item, request, pct, embedPos, embedDur);
+      return;
+    }
+
     const video = videoRef.current;
     const totalDur =
       realDuration > 0
@@ -614,7 +678,7 @@ export function VideoPlayer({
     if (totalDur <= 0 || realPos <= 0) return;
     const pct = Math.max(1, Math.min(100, Math.round((realPos / totalDur) * 100)));
     onSaveProgress(item, request, pct, realPos, totalDur);
-  }, [item, request, onSaveProgress, realDuration, isTranscoded, seekOffset]);
+  }, [playerMode, item, request, onSaveProgress, realDuration, isTranscoded, seekOffset]);
 
   const flushProgressRef = useRef(flushProgress);
   useEffect(() => {
@@ -687,13 +751,74 @@ export function VideoPlayer({
     };
   }, []);
 
-  // Salva progresso real a cada 10 segundos
+  // Salva progresso real a cada 10s no Nativo e a cada 15s + listener postMessage no Embed
   useEffect(() => {
     const interval = window.setInterval(() => {
-      flushProgress();
-    }, 10000);
+      flushProgressRef.current();
+    }, playerMode === 'embed' ? 15000 : 10000);
     return () => window.clearInterval(interval);
-  }, [flushProgress]);
+  }, [playerMode]);
+
+  // Quick Resume inteligente no Modo Embed: escuta postMessage + rastreador de tempo ativo
+  useEffect(() => {
+    if (playerMode !== 'embed') return;
+
+    const onMessage = (event: MessageEvent) => {
+      let payload: unknown = event.data;
+      if (typeof payload === 'string') {
+        try {
+          payload = JSON.parse(payload);
+        } catch {
+          return;
+        }
+      }
+      if (!payload || typeof payload !== 'object') return;
+      const obj = payload as Record<string, unknown>;
+      const nested =
+        obj.data && typeof obj.data === 'object' ? (obj.data as Record<string, unknown>) : obj;
+
+      const eventType = String(obj.type ?? obj.event ?? nested.event ?? '').toLowerCase();
+      const rawTime = nested.currentTime ?? obj.currentTime ?? nested.time ?? obj.time;
+      const rawDur = nested.duration ?? obj.duration;
+
+      if (
+        typeof rawDur === 'number' &&
+        Number.isFinite(rawDur) &&
+        rawDur > 60 &&
+        rawDur < 12 * 3600
+      ) {
+        embedDurationRef.current = rawDur;
+      }
+
+      if (
+        typeof rawTime === 'number' &&
+        Number.isFinite(rawTime) &&
+        rawTime > 0 &&
+        (eventType.includes('time') || eventType.includes('player') || rawTime > 1)
+      ) {
+        embedElapsedRef.current = rawTime;
+        lastEmbedMsgAtRef.current = Date.now();
+      }
+    };
+
+    const tickInterval = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      // Só incrementa manualmente se o embed não estiver enviando eventos postMessage recentes
+      if (Date.now() - lastEmbedMsgAtRef.current > 5000) {
+        embedElapsedRef.current = Math.min(
+          embedDurationRef.current - 5,
+          embedElapsedRef.current + 1
+        );
+      }
+    }, 1000);
+
+    window.addEventListener('message', onMessage);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      window.clearInterval(tickInterval);
+      flushProgressRef.current();
+    };
+  }, [playerMode]);
 
   // 1. Pipeline inicial: modo offline local OU resolve streams + legenda PT-BR no backend
   useEffect(() => {
@@ -905,7 +1030,8 @@ export function VideoPlayer({
           setIsBuffering(false);
           setPhase('ready');
           setEmbedNotice(`Arquivo pronto — abrindo no player de vídeo...`);
-          void openExternalVideoUrl(info.url, request.title).then((handled) => {
+          const startPosMs = recordExternalWatchRef.current();
+          void openExternalVideoUrl(info.url, request.title, startPosMs).then((handled) => {
             if (!cancelled && !handled) {
               setNoAndroidVideoApp(true);
             }
@@ -1115,9 +1241,12 @@ export function VideoPlayer({
         setIsBuffering(false);
         setPhase('ready');
         setEmbedNotice('Codec incompatível com WebView — abrindo stream local no player de vídeo...');
-        void openExternalVideoUrl(nativeTorrentInfo.url, request.title).then((handled) => {
-          if (!handled) setNoAndroidVideoApp(true);
-        });
+        const startPosMs = recordExternalWatchRef.current();
+        void openExternalVideoUrl(nativeTorrentInfo.url, request.title, startPosMs).then(
+          (handled) => {
+            if (!handled) setNoAndroidVideoApp(true);
+          }
+        );
         return;
       }
 
@@ -1719,15 +1848,77 @@ export function VideoPlayer({
     showOsd(nextMuted ? 'Mudo' : `Volume: ${Math.round((video.volume || 1) * 100)}%`);
   }, [showOsd]);
 
-  const toggleFullscreen = useCallback(() => {
+  const toggleFullscreen = useCallback(async () => {
     const el = containerRef.current;
-    if (!el) return;
-    if (document.fullscreenElement) {
-      void document.exitFullscreen().catch(() => {});
-    } else {
-      void el.requestFullscreen().catch(() => {});
+    const video = videoRef.current as
+      | (HTMLVideoElement & { webkitEnterFullscreen?: () => void; webkitExitFullscreen?: () => void })
+      | null;
+
+    // 1. Sair de tela cheia se já estiver ativo
+    if (document.fullscreenElement || isFullscreen) {
+      let exited = false;
+      if (document.fullscreenElement) {
+        try {
+          await document.exitFullscreen();
+          exited = true;
+        } catch {
+          // segue para fallbacks
+        }
+      }
+      if (!exited && isDesktopTauri()) {
+        try {
+          const { getCurrentWindow } = await import('@tauri-apps/api/window');
+          await getCurrentWindow().setFullscreen(false);
+          setIsFullscreen(false);
+          return;
+        } catch {
+          // ignora
+        }
+      }
+      if (!exited && video?.webkitExitFullscreen) {
+        try {
+          video.webkitExitFullscreen();
+        } catch {
+          // ignora
+        }
+      }
+      setIsFullscreen(false);
+      return;
     }
-  }, []);
+
+    // 2. Entrar em tela cheia (HTML5 Fullscreen API -> webkitEnterFullscreen -> Tauri Desktop Window API)
+    if (el && typeof el.requestFullscreen === 'function') {
+      try {
+        await el.requestFullscreen();
+        setIsFullscreen(true);
+        return;
+      } catch {
+        // segue para fallback mobile/desktop
+      }
+    }
+
+    if (video && typeof video.webkitEnterFullscreen === 'function') {
+      try {
+        video.webkitEnterFullscreen();
+        setIsFullscreen(true);
+        return;
+      } catch {
+        // segue para fallback Tauri
+      }
+    }
+
+    if (isDesktopTauri()) {
+      try {
+        const { getCurrentWindow } = await import('@tauri-apps/api/window');
+        const win = getCurrentWindow();
+        const currentlyFs = await win.isFullscreen();
+        await win.setFullscreen(!currentlyFs);
+        setIsFullscreen(!currentlyFs);
+      } catch {
+        // ignora
+      }
+    }
+  }, [isFullscreen]);
 
   const adjustSubtitleOffset = useCallback(
     (delta: number) => {
@@ -1905,8 +2096,11 @@ export function VideoPlayer({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.25 }}
-      onMouseMove={scheduleControlsHide}
-      onTouchStart={scheduleControlsHide}
+      onMouseMove={(e) => {
+        if (playerMode === 'native' && (e.movementX !== 0 || e.movementY !== 0)) {
+          scheduleControlsHide();
+        }
+      }}
       onDragOver={(e) => {
         if (playerMode !== 'native') return;
         e.preventDefault();
@@ -1955,7 +2149,7 @@ export function VideoPlayer({
           </div>
         </div>
       )}
-      {/* Zona de toque invisível no topo (h-14) com indicador minimalista central para revelar a barra superior */}
+      {/* Zona de toque invisível no topo (h-10 no Embed para nunca bloquear cliques no player interno) */}
       {phase !== 'empty' && !showTopBar && (
         <div
           role="button"
@@ -1970,8 +2164,10 @@ export function VideoPlayer({
               scheduleControlsHide();
             }
           }}
-          style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 8px)' }}
-          className="fixed left-0 right-0 top-0 z-40 flex h-14 cursor-pointer items-start justify-center"
+          style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 6px)' }}
+          className={`fixed left-0 right-0 top-0 z-40 flex cursor-pointer items-start justify-center ${
+            playerMode === 'embed' ? 'h-10' : 'h-14'
+          }`}
         >
           <span className="h-1 w-10 rounded-full bg-white/30 shadow-sm backdrop-blur-sm transition-colors hover:bg-white/60" />
         </div>
@@ -2008,7 +2204,7 @@ export function VideoPlayer({
           )}
         </div>
       ) : (
-        <div className="flex h-full w-full items-center justify-center overflow-hidden bg-black">
+        <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-black">
           <video
             key={
               activeStream
@@ -2020,14 +2216,49 @@ export function VideoPlayer({
             ref={videoRef}
             crossOrigin="anonymous"
             playsInline
-            onClick={() => {
+            onClick={(e) => {
               if (activePopover) {
                 setActivePopover(null);
-              } else {
-                togglePlay();
+                return;
               }
+              const rect = e.currentTarget.getBoundingClientRect();
+              const ratioX = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
+              const zone: 'left' | 'center' | 'right' =
+                ratioX < 0.35 ? 'left' : ratioX > 0.65 ? 'right' : 'center';
+              const now = Date.now();
+              const prev = lastVideoTapRef.current;
+
+              // Duplo toque nas laterais (-10s / +10s) ou centro (Tela Cheia)
+              if (now - prev.time <= 300 && prev.zone === zone) {
+                lastVideoTapRef.current = { time: 0, zone: 'center' };
+                if (zone === 'left') {
+                  seekBy(-10);
+                  showOsd('-10s');
+                  scheduleControlsHide();
+                } else if (zone === 'right') {
+                  seekBy(10);
+                  showOsd('+10s');
+                  scheduleControlsHide();
+                } else {
+                  void toggleFullscreen();
+                }
+                return;
+              }
+
+              lastVideoTapRef.current = { time: now, zone };
+
+              // Toque único alterna APENAS a visibilidade da HUD — nunca pausa/retoma acidentalmente
+              setControlsVisible((visible) => {
+                const next = !visible;
+                if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+                if (next && canAutoHideControls) {
+                  hideTimerRef.current = window.setTimeout(() => {
+                    setControlsVisible(false);
+                  }, CONTROLS_HIDE_MS);
+                }
+                return next;
+              });
             }}
-            onDoubleClick={toggleFullscreen}
             className={`playhub-video sub-${subtitleSize} bg-black ${getAspectVideoClass(
               aspectRatio
             )} ${showControls ? 'hud-visible' : ''}`}
@@ -2044,6 +2275,30 @@ export function VideoPlayer({
               />
             )}
           </video>
+
+          {/* Botão central dedicado de Play/Pause (aparece apenas quando a HUD está visível) */}
+          {phase === 'ready' && !isBuffering && !isUnsupportedStandaloneSource && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                togglePlay();
+                scheduleControlsHide();
+              }}
+              aria-label={isPlaying ? 'Pausar vídeo' : 'Reproduzir vídeo'}
+              className={`absolute left-1/2 top-1/2 z-30 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-black/55 text-white shadow-2xl backdrop-blur-md transition-all duration-200 hover:scale-105 hover:bg-black/75 active:scale-95 ${
+                showControls
+                  ? 'pointer-events-auto scale-100 opacity-100'
+                  : 'pointer-events-none scale-90 opacity-0'
+              }`}
+            >
+              {isPlaying ? (
+                <Pause className="h-7 w-7 fill-white" />
+              ) : (
+                <Play className="h-7 w-7 translate-x-[2px] fill-white" />
+              )}
+            </button>
+          )}
         </div>
       )}
 

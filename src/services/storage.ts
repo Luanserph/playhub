@@ -129,31 +129,100 @@ export function normalizeAddonUrl(rawUrl: string): {
   }
 }
 
-async function fetchManifestName(manifestUrl: string): Promise<{ ok: boolean; name?: string }> {
-  const tryFetch = async (url: string): Promise<{ ok: boolean; name?: string }> => {
+export interface ManifestValidationResult {
+  ok: boolean;
+  name?: string;
+  hasStream?: boolean;
+  manifestUrl?: string;
+  error?: string;
+}
+
+function manifestSupportsStream(resources: unknown): boolean {
+  if (!Array.isArray(resources)) return false;
+  return resources.some((res) => {
+    if (typeof res === 'string') return res.toLowerCase() === 'stream';
+    if (res && typeof res === 'object' && 'name' in res) {
+      const n = (res as { name?: unknown }).name;
+      return typeof n === 'string' && n.toLowerCase() === 'stream';
+    }
+    return false;
+  });
+}
+
+export async function validateStremioAddonManifest(
+  rawUrl: string,
+  requireStream = true
+): Promise<ManifestValidationResult> {
+  const normalized = normalizeAddonUrl(rawUrl);
+  if (!normalized) {
+    return {
+      ok: false,
+      error: 'URL inválida. Use um link stremio:// ou https://.../manifest.json.',
+    };
+  }
+
+  const tryFetch = async (url: string): Promise<ManifestValidationResult> => {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 7000);
+    const timer = window.setTimeout(() => controller.abort(), 8000);
     try {
       const res = await smartFetch(url, {
         signal: controller.signal,
         headers: { Accept: 'application/json' },
       });
-      if (!res.ok) return { ok: false };
-      const data = (await res.json()) as { name?: unknown };
+      if (!res.ok) {
+        return {
+          ok: false,
+          error: `Servidor respondeu HTTP ${res.status} ao consultar o manifest.json.`,
+        };
+      }
+      const data = (await res.json()) as {
+        id?: unknown;
+        name?: unknown;
+        resources?: unknown;
+      };
+      if (!data || typeof data !== 'object' || (!data.id && !data.name)) {
+        return {
+          ok: false,
+          error: 'O link retornou um JSON que não é um manifest.json válido do Stremio.',
+        };
+      }
       const name = typeof data.name === 'string' && data.name.trim() ? data.name.trim() : undefined;
-      return { ok: true, name };
+      const hasStream = manifestSupportsStream(data.resources);
+      if (requireStream && !hasStream) {
+        return {
+          ok: false,
+          name,
+          hasStream: false,
+          manifestUrl: normalized.manifestUrl,
+          error: `O add-on "${name || 'informado'}" está online, mas não fornece fontes de vídeo (resource: stream).`,
+        };
+      }
+      return {
+        ok: true,
+        name,
+        hasStream,
+        manifestUrl: normalized.manifestUrl,
+      };
     } catch {
-      return { ok: false };
+      return {
+        ok: false,
+        error: 'Não foi possível alcançar o manifest.json (servidor offline, bloqueado ou link incorreto).',
+      };
     } finally {
       window.clearTimeout(timer);
     }
   };
 
-  const direct = await tryFetch(manifestUrl);
-  if (direct.ok || !hasBackendServer()) return direct;
+  const direct = await tryFetch(normalized.manifestUrl);
+  if (direct.ok || direct.hasStream === false || !hasBackendServer()) return direct;
 
-  const proxiedUrl = `${getApiBaseUrl()}/api/proxy?url=${encodeURIComponent(manifestUrl)}`;
+  const proxiedUrl = `${getApiBaseUrl()}/api/proxy?url=${encodeURIComponent(normalized.manifestUrl)}`;
   return tryFetch(proxiedUrl);
+}
+
+async function fetchManifestName(manifestUrl: string): Promise<{ ok: boolean; name?: string }> {
+  const res = await validateStremioAddonManifest(manifestUrl, false);
+  return { ok: res.ok, name: res.name };
 }
 
 function readJson<T>(key: string, fallback: T): T {

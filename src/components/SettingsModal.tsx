@@ -449,6 +449,33 @@ export function SettingsModal({
             </div>
 
             <div className="flex flex-1 flex-col gap-8 px-6 py-6">
+              {/* Atalho destacável para reabrir o Tutorial Guiado (TMDB + Add-ons + AdGuard DNS) */}
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenGuide();
+                }}
+                className="group flex items-center justify-between gap-3 rounded-2xl border border-fuchsia-400/35 bg-gradient-to-r from-violet-500/15 via-fuchsia-500/10 to-emerald-500/15 p-4 text-left transition-all hover:border-fuchsia-400/60 hover:brightness-110"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-fuchsia-400/35 bg-fuchsia-500/20 text-fuchsia-200">
+                    <HelpCircle className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold text-[var(--ph-text)]">
+                      Abrir Tutorial Guiado
+                    </p>
+                    <p className="mt-0.5 text-xs text-[var(--ph-text-muted)]">
+                      Configure TMDB, valide Add-ons Stremio e ative o AdGuard DNS em 3 passos.
+                    </p>
+                  </div>
+                </div>
+                <span className="shrink-0 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-[var(--ph-text)] transition-colors group-hover:bg-white group-hover:text-zinc-950">
+                  Abrir
+                </span>
+              </button>
+
               {/* Seção: Conexão com Catálogo (TMDB) */}
               <section className="rounded-2xl border border-[var(--ph-border)] bg-[var(--ph-surface-2)] p-4">
                 <div className="flex items-center justify-between gap-2">

@@ -29,7 +29,26 @@ function patchAndroidManifest() {
     xml = xml.replace(/<application\b/, '<application\n        android:usesCleartextTraffic="true"');
   }
 
-  // 2. Evitar reinício da Activity ao girar a tela
+  // 2. Banner para Android TV / Google TV / Fire TV Stick
+  if (!/android:banner\s*=/.test(xml)) {
+    xml = xml.replace(/<application\b/, '<application\n        android:banner="@mipmap/ic_launcher"');
+  }
+
+  // 3. Recursos Android TV / Fire TV (touchscreen e leanback opcionais)
+  if (!xml.includes('android.hardware.touchscreen')) {
+    xml = xml.replace(
+      /<application\b/,
+      '    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />\n    <application',
+    );
+  }
+  if (!xml.includes('android.software.leanback')) {
+    xml = xml.replace(
+      /<application\b/,
+      '    <uses-feature android:name="android.software.leanback" android:required="false" />\n    <application',
+    );
+  }
+
+  // 4. Evitar reinício da Activity ao girar a tela
   const cfgVal =
     'orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode';
   xml = xml.replace(/<activity\b([\s\S]*?)>/, (match, attrs) => {
@@ -46,7 +65,15 @@ function patchAndroidManifest() {
     return `<activity\n            android:configChanges="${cfgVal}"` + attrs + '>';
   });
 
-  // 3. Visibilidade de pacotes no Android 11+ para players video/* e VLC
+  // 5. Categoria LEANBACK_LAUNCHER no intent-filter principal para aparecer na tela inicial da TV
+  if (!xml.includes('android.intent.category.LEANBACK_LAUNCHER')) {
+    xml = xml.replace(
+      /<category\s+android:name="android\.intent\.category\.LAUNCHER"\s*\/>/,
+      '<category android:name="android.intent.category.LAUNCHER" />\n                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />',
+    );
+  }
+
+  // 6. Visibilidade de pacotes no Android 11+ para players video/* e VLC
   if (!xml.includes('android:mimeType="video/*"')) {
     const queriesBlock = [
       '',
@@ -63,7 +90,7 @@ function patchAndroidManifest() {
   }
 
   fs.writeFileSync(MANIFEST_PATH, xml, 'utf8');
-  console.log('=== AndroidManifest.xml atualizado ===');
+  console.log('=== AndroidManifest.xml atualizado (TV + Cleartext + Queries) ===');
   console.log(xml);
 }
 
@@ -97,17 +124,26 @@ import android.annotation.TargetApi
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import androidx.activity.OnBackPressedCallback
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection
@@ -240,7 +276,6 @@ private fun isBlockedByAdGuardDns(rawHost: String?): Boolean {
         adGuardDnsCache[host] = blocked
         blocked
     } catch (_: Exception) {
-        // Fail-open em caso de timeout/rede para nunca travar a reprodução legítima
         false
     } finally {
         conn?.disconnect()
@@ -378,9 +413,101 @@ class PlayHubAdBlockWebViewClient(private val delegate: WebViewClient?) : WebVie
     }
 }
 
+class PlayHubFullscreenChromeClient(private val activity: Activity) : WebChromeClient() {
+    private var customView: View? = null
+    private var customViewContainer: FrameLayout? = null
+    private var customViewCallback: CustomViewCallback? = null
+
+    fun isInFullscreen(): Boolean = customView != null
+
+    fun exitFullscreen() {
+        onHideCustomView()
+    }
+
+    override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+        if (view == null) return
+        if (customView != null) {
+            callback?.onCustomViewHidden()
+            return
+        }
+        customView = view
+        customViewCallback = callback
+
+        val decor = activity.window.decorView as? FrameLayout ?: return
+        val container = FrameLayout(activity).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(
+                view,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        customViewContainer = container
+        decor.addView(
+            container,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        hideSystemBars()
+    }
+
+    override fun onHideCustomView() {
+        val decor = activity.window.decorView as? FrameLayout
+        customViewContainer?.let { container ->
+            container.removeAllViews()
+            decor?.removeView(container)
+        }
+        customViewContainer = null
+        customView = null
+        customViewCallback?.onCustomViewHidden()
+        customViewCallback = null
+        showSystemBars()
+    }
+
+    private fun hideSystemBars() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            activity.window.insetsController?.let { controller ->
+                controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                controller.systemBarsBehavior =
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            activity.window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                )
+        }
+    }
+
+    private fun showSystemBars() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            activity.window.insetsController?.show(
+                WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars()
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            activity.window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+        }
+    }
+}
+
 class PlayHubVideoBridge(private val activity: Activity) {
     @JavascriptInterface
     fun openVideoUrl(url: String, title: String?): Boolean {
+        return openVideoUrl(url, title, 0L)
+    }
+
+    @JavascriptInterface
+    fun openVideoUrl(url: String, title: String?, startPositionMs: Long): Boolean {
         return try {
             val cleaned = url.trim()
             if (cleaned.isEmpty()) return false
@@ -390,6 +517,10 @@ class PlayHubVideoBridge(private val activity: Activity) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 if (!title.isNullOrBlank()) {
                     putExtra("title", title)
+                }
+                if (startPositionMs > 0L) {
+                    putExtra("position", startPositionMs)
+                    putExtra("from_start", false)
                 }
             }
             val pm = activity.packageManager
@@ -415,21 +546,61 @@ class PlayHubVideoBridge(private val activity: Activity) {
 }
 
 class MainActivity : TauriActivity() {
+    private var activeWebView: WebView? = null
+    private var fullscreenChromeClient: PlayHubFullscreenChromeClient? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val chrome = fullscreenChromeClient
+                if (chrome != null && chrome.isInFullscreen()) {
+                    chrome.exitFullscreen()
+                    return
+                }
+
+                val wv = activeWebView
+                if (wv == null) {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                    return
+                }
+
+                wv.evaluateJavascript(
+                    "(function(){try{return window.__playhubHandleBack?window.__playhubHandleBack():'exit';}catch(e){return 'exit';}})()"
+                ) { raw ->
+                    val cleaned = raw?.trim()?.trim('"')
+                    if (cleaned != "handled") {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                        isEnabled = true
+                    }
+                }
+            }
+        })
+    }
+
     override fun onWebViewCreate(webView: WebView) {
         super.onWebViewCreate(webView)
+        activeWebView = webView
         webView.settings.javaScriptCanOpenWindowsAutomatically = false
         webView.settings.setSupportMultipleWindows(false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val existingClient = webView.webViewClient
             webView.webViewClient = PlayHubAdBlockWebViewClient(existingClient)
         }
+        val chrome = PlayHubFullscreenChromeClient(this)
+        fullscreenChromeClient = chrome
+        webView.webChromeClient = chrome
         webView.addJavascriptInterface(PlayHubVideoBridge(this), "PlayHubAndroid")
     }
 }
 `;
 
   fs.writeFileSync(mainKtPath, updated, 'utf8');
-  console.log('MainActivity.kt atualizado com PlayHubVideoBridge + PlayHubAdBlockWebViewClient em:', mainKtPath);
+  console.log('MainActivity.kt atualizado (VideoBridge + AdGuard DoH + Fullscreen + OnBackPressed) em:', mainKtPath);
 }
 
 patchAndroidManifest();

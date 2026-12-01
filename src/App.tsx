@@ -84,6 +84,7 @@ import {
 import type { MediaItem, MediaType, PlayRequest } from './types/media';
 import { installExternalLinkInterceptor, isTauriRuntime } from './utils/externalLink';
 import { resolveLanguageConfig } from './utils/locale';
+import { installTvSpatialNavigation } from './utils/tvNavigation';
 
 interface ActivePlayerSession {
   item: MediaItem;
@@ -177,13 +178,99 @@ export default function App() {
 
   const [selected, setSelected] = useState<MediaItem | null>(null);
   const [activeSession, setActiveSession] = useState<ActivePlayerSession | null>(null);
+  const [ambientOpen, setAmbientOpen] = useState(false);
+  const [exitToastVisible, setExitToastVisible] = useState(false);
+  const lastBackTapRef = useRef(0);
+  const exitToastTimerRef = useRef<number | null>(null);
   const handleClosePlayer = useCallback(() => setActiveSession(null), []);
   const handleOpenPlatform = useCallback((id: PlatformId) => {
     setActivePlatform(id);
     setActiveTab('platform');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
-  const [ambientOpen, setAmbientOpen] = useState(false);
+
+  // Pilha determinística do botão Voltar no Android (barra de 3 botões / botão físico / controle TV)
+  const backStateRef = useRef({
+    searchOpen: false,
+    guideOpen: false,
+    settingsOpen: false,
+    hasPlayer: false,
+    hasDetails: false,
+    ambientOpen: false,
+    activeTab: 'home' as NavTab,
+  });
+  backStateRef.current = {
+    searchOpen,
+    guideOpen,
+    settingsOpen,
+    hasPlayer: Boolean(activeSession),
+    hasDetails: Boolean(selected),
+    ambientOpen,
+    activeTab,
+  };
+
+  useEffect(() => {
+    window.__playhubHandleBack = (): 'handled' | 'exit' => {
+      const s = backStateRef.current;
+      if (s.searchOpen) {
+        setSearchOpen(false);
+        return 'handled';
+      }
+      if (s.guideOpen) {
+        setGuideOpen(false);
+        return 'handled';
+      }
+      if (s.settingsOpen) {
+        setSettingsOpen(false);
+        return 'handled';
+      }
+      if (s.hasPlayer) {
+        setActiveSession(null);
+        return 'handled';
+      }
+      if (s.hasDetails) {
+        setSelected(null);
+        return 'handled';
+      }
+      if (s.ambientOpen) {
+        setAmbientOpen(false);
+        return 'handled';
+      }
+      if (s.activeTab !== 'home') {
+        setActiveTab('home');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return 'handled';
+      }
+
+      const now = Date.now();
+      if (now - lastBackTapRef.current <= 2000) {
+        lastBackTapRef.current = 0;
+        setExitToastVisible(false);
+        return 'exit';
+      }
+
+      lastBackTapRef.current = now;
+      setExitToastVisible(true);
+      if (exitToastTimerRef.current !== null) {
+        window.clearTimeout(exitToastTimerRef.current);
+      }
+      exitToastTimerRef.current = window.setTimeout(() => {
+        setExitToastVisible(false);
+        exitToastTimerRef.current = null;
+      }, 2000);
+      return 'handled';
+    };
+
+    const uninstallTvNav = installTvSpatialNavigation(() => backStateRef.current.hasPlayer);
+
+    return () => {
+      delete window.__playhubHandleBack;
+      uninstallTvNav();
+      if (exitToastTimerRef.current !== null) {
+        window.clearTimeout(exitToastTimerRef.current);
+      }
+    };
+  }, []);
   const [downloads, setDownloads] = useState<DownloadItem[]>([]);
   const [resolvedDownloadDir, setResolvedDownloadDir] = useState('');
 
@@ -1228,13 +1315,34 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* Tutorial / Onboarding Interativo */}
+      {/* Tutorial / Onboarding Interativo (3 Etapas: TMDB + Add-ons + AdGuard DNS) */}
       <OnboardingGuide
         open={guideOpen}
         onClose={() => setGuideOpen(false)}
         tmdbApiKey={tmdbApiKey}
         onSaveTmdbKey={handleSaveTmdbKey}
+        addons={addons}
+        onInstallDirectoryAddon={installDirectoryAddon}
       />
+
+      {/* Toast de confirmação para sair com 2 toques no botão Voltar (Android / TV) */}
+      <AnimatePresence>
+        {exitToastVisible && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 12 }}
+            transition={{ duration: 0.18 }}
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none fixed bottom-24 left-1/2 z-50 -translate-x-1/2 md:bottom-8"
+          >
+            <div className="whitespace-nowrap rounded-full border border-white/15 bg-black/85 px-4 py-2 text-xs font-medium text-white shadow-2xl backdrop-blur-xl">
+              Pressione Voltar novamente para sair
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Toast Editorial Minimalista de Nova Versão (Tauri Updater) */}
       <AnimatePresence>

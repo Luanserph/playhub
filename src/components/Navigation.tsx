@@ -130,7 +130,10 @@ export function Navigation({
     return (
       <nav
         aria-label="Navegação principal"
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-[calc(var(--safe-bottom)+10px)] pt-2"
+        style={{
+          paddingBottom: 'calc(max(var(--safe-bottom, 0px), env(safe-area-inset-bottom, 0px)) + 8px)',
+        }}
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pt-2"
       >
         <div
           className={`pointer-events-auto mx-auto flex max-w-md items-center justify-between gap-1 rounded-2xl border p-1.5 shadow-2xl shadow-black/35 backdrop-blur-xl transition-colors duration-300 ${

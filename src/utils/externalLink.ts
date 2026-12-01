@@ -3,8 +3,9 @@ import { isAndroid, isDesktopTauri, isTauri } from '../services/platform';
 declare global {
   interface Window {
     PlayHubAndroid?: {
-      openVideoUrl?: (url: string, title?: string) => boolean;
+      openVideoUrl?: (url: string, title?: string, startPositionMs?: number) => boolean;
     };
+    __playhubHandleBack?: () => 'handled' | 'exit';
   }
 }
 
@@ -67,13 +68,18 @@ export async function openExternalUrl(url: string): Promise<void> {
  * (Intent ACTION_VIEW com MIME type `video/*`), evitando redirecionamento para o Chrome.
  * Retorna `false` se nenhum player de vídeo compatível estiver instalado no Android.
  */
-export async function openExternalVideoUrl(url: string, title?: string): Promise<boolean> {
+export async function openExternalVideoUrl(
+  url: string,
+  title?: string,
+  startPositionMs = 0
+): Promise<boolean> {
   const cleaned = url.trim();
   if (!cleaned) return false;
 
   if (isAndroid() && typeof window !== 'undefined' && window.PlayHubAndroid?.openVideoUrl) {
     try {
-      return Boolean(window.PlayHubAndroid.openVideoUrl(cleaned, title ?? ''));
+      const safePos = Number.isFinite(startPositionMs) && startPositionMs > 0 ? Math.floor(startPositionMs) : 0;
+      return Boolean(window.PlayHubAndroid.openVideoUrl(cleaned, title ?? '', safePos));
     } catch {
       return false;
     }
