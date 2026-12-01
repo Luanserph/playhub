@@ -48,6 +48,7 @@ import {
   openIosExternalPlayer,
   VLC_PLAY_STORE_URL,
 } from '../utils/externalLink';
+import { isTvNavigationMode } from '../utils/tvSpatialNav';
 import {
   DEMO_TEST_STREAM,
   fetchLastStreamError,
@@ -180,6 +181,8 @@ export function VideoPlayer({
 }: VideoPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const playerStageRef = useRef<HTMLDivElement>(null);
+  const backButtonRef = useRef<HTMLButtonElement>(null);
   const trackRef = useRef<HTMLTrackElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const dubbingRef = useRef<NeuralDubbingController | null>(null);
@@ -224,6 +227,7 @@ export function VideoPlayer({
     'resolving' | 'empty' | 'loading-stream' | 'ready' | 'error'
   >(initialMode === 'embed' ? 'ready' : 'resolving');
   const [playerMode, setPlayerMode] = useState<PlayerMode>(initialMode);
+  const [stageFocused, setStageFocused] = useState(false);
   const [blockPopups, setBlockPopups] = useState(false);
   const [embedOverlayOpen, setEmbedOverlayOpen] = useState(false);
   const [embedNotice, setEmbedNotice] = useState<string | null>(null);
@@ -2102,6 +2106,122 @@ export function VideoPlayer({
     scheduleControlsHide,
   ]);
 
+  // Auto-foco no palco do vídeo em ambiente TV (Android TV / Fire TV Stick) para dar Play com OK de imediato
+  useEffect(() => {
+    if (!isTvNavigationMode()) return;
+    const timer = window.setTimeout(() => {
+      playerStageRef.current?.focus();
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // Bridge de teclas físicas de mídia do controle remoto (MainActivity.dispatchKeyEvent -> window.__playhubMediaKey)
+  useEffect(() => {
+    window.__playhubMediaKey = (keyName: string) => {
+      if (playerMode === 'embed') {
+        if (
+          keyName === 'MediaPlayPause' ||
+          keyName === 'MediaPlay' ||
+          keyName === 'MediaPause'
+        ) {
+          window.PlayHubAndroid?.tapWebView?.(0.5, 0.5);
+          showOsd('Play / Pause');
+        } else if (keyName === 'MediaRewind') {
+          window.PlayHubAndroid?.tapWebView?.(0.13, 0.93);
+          showOsd('-10s');
+        } else if (keyName === 'MediaFastForward') {
+          window.PlayHubAndroid?.tapWebView?.(0.19, 0.93);
+          showOsd('+10s');
+        }
+        return;
+      }
+
+      const video = videoRef.current;
+      if (keyName === 'MediaPlayPause') {
+        togglePlay();
+        scheduleControlsHide();
+      } else if (keyName === 'MediaPlay') {
+        void video?.play().catch(() => {});
+        scheduleControlsHide();
+      } else if (keyName === 'MediaPause') {
+        video?.pause();
+        scheduleControlsHide();
+      } else if (keyName === 'MediaFastForward') {
+        seekBy(10);
+        scheduleControlsHide();
+      } else if (keyName === 'MediaRewind') {
+        seekBy(-10);
+        scheduleControlsHide();
+      }
+    };
+
+    return () => {
+      delete window.__playhubMediaKey;
+    };
+  }, [playerMode, togglePlay, seekBy, showOsd, scheduleControlsHide]);
+
+  const handleStageKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Select' || e.key === 'NumpadEnter') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (playerMode === 'embed') {
+          window.PlayHubAndroid?.tapWebView?.(0.5, 0.5);
+          showOsd('Play / Pause');
+        } else {
+          togglePlay();
+          scheduleControlsHide();
+        }
+        return;
+      }
+
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (playerMode === 'embed') {
+          window.PlayHubAndroid?.tapWebView?.(0.13, 0.93);
+          showOsd('-10s');
+        } else {
+          seekBy(-10);
+          scheduleControlsHide();
+        }
+        return;
+      }
+
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (playerMode === 'embed') {
+          window.PlayHubAndroid?.tapWebView?.(0.19, 0.93);
+          showOsd('+10s');
+        } else {
+          seekBy(10);
+          scheduleControlsHide();
+        }
+        return;
+      }
+
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        e.stopPropagation();
+        setControlsVisible(true);
+        scheduleControlsHide();
+        window.requestAnimationFrame(() => {
+          backButtonRef.current?.focus();
+        });
+        return;
+      }
+
+      if (e.key.toLowerCase() === 'f' && playerMode === 'embed') {
+        e.preventDefault();
+        e.stopPropagation();
+        window.PlayHubAndroid?.tapWebView?.(0.94, 0.93);
+        showOsd('Tela cheia');
+      }
+    },
+    [playerMode, togglePlay, seekBy, showOsd, scheduleControlsHide]
+  );
+
   const progressRatio =
     effectiveDuration > 0 ? Math.min(100, (displayTime / effectiveDuration) * 100) : 0;
 
@@ -2178,6 +2298,9 @@ export function VideoPlayer({
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
               scheduleControlsHide();
+            } else if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              playerStageRef.current?.focus();
             }
           }}
           style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 6px)' }}
@@ -2188,6 +2311,26 @@ export function VideoPlayer({
           <span className="h-1 w-10 rounded-full bg-white/30 shadow-sm backdrop-blur-sm transition-colors hover:bg-white/60" />
         </div>
       )}
+
+      {/* Palco focável para controle remoto D-Pad (Android TV / Fire TV Stick) */}
+      <div
+        ref={playerStageRef}
+        tabIndex={0}
+        data-tv-player-stage="true"
+        aria-label="Palco do vídeo — OK para Play ou Pause, esquerda e direita para avançar ou retroceder 10 segundos, cima para abrir o menu"
+        onFocus={() => setStageFocused(true)}
+        onBlur={() => setStageFocused(false)}
+        onKeyDown={handleStageKeyDown}
+        className={`pointer-events-none absolute inset-x-0 bottom-0 top-16 z-20 outline-none transition-shadow ${
+          stageFocused ? 'ring-2 ring-inset ring-white/75' : ''
+        }`}
+      >
+        {stageFocused && (
+          <div className="absolute bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/15 bg-black/85 px-4 py-1.5 text-[11px] font-medium tracking-wide text-white/95 shadow-lg">
+            OK: Play/Pause · ← →: ±10s · ↑: Menu
+          </div>
+        )}
+      </div>
 
       {/* Mídia: Vídeo Nativo ou Embed (imdb.su) */}
       {playerMode === 'embed' ? (
@@ -2784,6 +2927,13 @@ export function VideoPlayer({
               if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
             }}
             onMouseLeave={() => setTopBarHovered(false)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown' && !activePopover) {
+                e.preventDefault();
+                e.stopPropagation();
+                playerStageRef.current?.focus();
+              }
+            }}
             className={`flex flex-wrap items-center justify-between gap-3 px-4 transition-all duration-300 ease-out sm:px-8 ${
               showTopBar
                 ? 'pointer-events-auto translate-y-0 opacity-100'
@@ -2796,6 +2946,7 @@ export function VideoPlayer({
           >
               <div className="flex min-w-0 items-center gap-3">
                 <button
+                  ref={backButtonRef}
                   type="button"
                   onClick={handleClose}
                   aria-label="Voltar ao catálogo"

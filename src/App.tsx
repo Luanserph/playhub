@@ -86,6 +86,7 @@ import {
 import type { MediaItem, MediaType, PlayRequest } from './types/media';
 import { installExternalLinkInterceptor, isTauriRuntime } from './utils/externalLink';
 import { resolveLanguageConfig } from './utils/locale';
+import { installTvSpatialNav } from './utils/tvSpatialNav';
 import { installTvSpatialNavigation } from './utils/tvNavigation';
 
 interface ActivePlayerSession {
@@ -466,6 +467,9 @@ export default function App() {
 
   // Interceptador global: abre links externos http(s) no navegador padrão do sistema (Tauri / Web)
   useEffect(() => installExternalLinkInterceptor(), []);
+
+  // Navegação espacial D-Pad global para Android TV / Fire TV Stick (com focus trap em modais)
+  useEffect(() => installTvSpatialNav(), []);
 
   // Descanso de Tela automático (Ambient Showcase) após 90s de inatividade fora do player
   useEffect(() => {

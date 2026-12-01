@@ -22,6 +22,12 @@ export function isIOS(): boolean {
   return /Macintosh/i.test(ua) && navigator.maxTouchPoints > 1;
 }
 
+export function isTvDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /\b(AFT\w*|Amazon|Android TV|Leanback|BRAVIA|SmartTV)\b/i.test(ua);
+}
+
 export function applyPlatformDocumentClasses(): void {
   if (typeof document === 'undefined') return;
   if (isAndroid()) {
@@ -33,6 +39,9 @@ export function applyPlatformDocumentClasses(): void {
     document.documentElement.classList.add('is-ios');
   } else {
     document.documentElement.classList.remove('is-ios');
+  }
+  if (isTvDevice()) {
+    document.documentElement.classList.add('is-tv');
   }
 }
 

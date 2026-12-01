@@ -22,8 +22,10 @@ declare global {
   interface Window {
     PlayHubAndroid?: {
       openVideoUrl?: (url: string, title?: string, startPositionMs?: number) => boolean;
+      tapWebView?: (normX: number, normY: number) => void;
     };
     __playhubHandleBack?: () => 'handled' | 'exit';
+    __playhubMediaKey?: (keyName: string) => void;
   }
 }
 

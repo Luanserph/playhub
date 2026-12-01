@@ -129,6 +129,9 @@ import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -500,7 +503,47 @@ class PlayHubFullscreenChromeClient(private val activity: Activity) : WebChromeC
     }
 }
 
-class PlayHubVideoBridge(private val activity: Activity) {
+class PlayHubVideoBridge(
+    private val activity: Activity,
+    private val webViewProvider: () -> WebView?
+) {
+    @JavascriptInterface
+    fun tapWebView(normX: Float, normY: Float) {
+        val clampedX = normX.coerceIn(0f, 1f)
+        val clampedY = normY.coerceIn(0f, 1f)
+        activity.runOnUiThread {
+            val wv = webViewProvider() ?: return@runOnUiThread
+            if (wv.width <= 0 || wv.height <= 0) return@runOnUiThread
+            val x = wv.width * clampedX
+            val y = wv.height * clampedY
+            val downTime = SystemClock.uptimeMillis()
+            val downEvent = MotionEvent.obtain(
+                downTime,
+                downTime,
+                MotionEvent.ACTION_DOWN,
+                x,
+                y,
+                0
+            )
+            wv.dispatchTouchEvent(downEvent)
+            downEvent.recycle()
+
+            wv.postDelayed({
+                val upTime = SystemClock.uptimeMillis()
+                val upEvent = MotionEvent.obtain(
+                    downTime,
+                    upTime,
+                    MotionEvent.ACTION_UP,
+                    x,
+                    y,
+                    0
+                )
+                wv.dispatchTouchEvent(upEvent)
+                upEvent.recycle()
+            }, 40L)
+        }
+    }
+
     @JavascriptInterface
     fun openVideoUrl(url: String, title: String?): Boolean {
         return openVideoUrl(url, title, 0L)
@@ -582,6 +625,30 @@ class MainActivity : TauriActivity() {
         })
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val keyName = when (event.keyCode) {
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "MediaPlayPause"
+                KeyEvent.KEYCODE_MEDIA_PLAY -> "MediaPlay"
+                KeyEvent.KEYCODE_MEDIA_PAUSE -> "MediaPause"
+                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> "MediaFastForward"
+                KeyEvent.KEYCODE_MEDIA_REWIND -> "MediaRewind"
+                else -> null
+            }
+            if (keyName != null) {
+                val wv = activeWebView
+                if (wv != null) {
+                    wv.evaluateJavascript(
+                        "(function(){try{window.__playhubMediaKey&&window.__playhubMediaKey('$keyName');}catch(e){}})()",
+                        null
+                    )
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onWebViewCreate(webView: WebView) {
         super.onWebViewCreate(webView)
         activeWebView = webView
@@ -594,7 +661,7 @@ class MainActivity : TauriActivity() {
         val chrome = PlayHubFullscreenChromeClient(this)
         fullscreenChromeClient = chrome
         webView.webChromeClient = chrome
-        webView.addJavascriptInterface(PlayHubVideoBridge(this), "PlayHubAndroid")
+        webView.addJavascriptInterface(PlayHubVideoBridge(this) { activeWebView }, "PlayHubAndroid")
     }
 }
 `;

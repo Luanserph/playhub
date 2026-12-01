@@ -379,6 +379,31 @@ a:focus-visible,
   filter: none !important;
 }
 
+/* Foco de altíssima visibilidade para controle remoto (Android TV / Fire TV Stick / Modo Lite) */
+.is-tv button:focus-visible,
+.is-tv a:focus-visible,
+.is-tv [tabindex="0"]:focus-visible,
+.playhub-lite button:focus-visible,
+.playhub-lite a:focus-visible,
+.playhub-lite [tabindex="0"]:focus-visible {
+  outline: 2px solid #ffffff !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 0 4px rgba(168, 85, 247, 0.55) !important;
+  position: relative;
+  z-index: 30;
+}
+
+.is-tv .ph-ambient-card:focus-visible,
+.playhub-lite .ph-ambient-card:focus-visible {
+  transform: scale(1.04) translateY(-3px) !important;
+}
+
+.is-tv [data-tv-player-stage="true"]:focus-visible,
+.playhub-lite [data-tv-player-stage="true"]:focus-visible {
+  outline: none !important;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.8) !important;
+}
+
 /* Estilo editorial das legendas e elevação acima da barra de controles quando o HUD está visível */
 video.playhub-video::cue {
   background-color: rgba(9, 9, 11, 0.78);

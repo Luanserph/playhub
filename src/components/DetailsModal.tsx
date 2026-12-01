@@ -561,6 +561,7 @@ function DetailsFullView({
               <div className="mt-6 flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
+                  data-tv-autofocus="true"
                   disabled={loading || !imdbId}
                   onClick={() => handleWatch()}
                   className="inline-flex h-11 items-center justify-center gap-2.5 rounded-xl bg-white px-6 text-sm font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
