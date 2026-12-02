@@ -1,3 +1,5 @@
+import { applyTvModeToDocument, isTvModeActive } from '../utils/tvMode';
+
 const LAN_SERVER_STORAGE_KEY = 'playhub_lan_server_url';
 const DEFAULT_LOCAL_API_URL = (
   (import.meta.env.VITE_API_URL as string | undefined) || 'http://127.0.0.1:3001'
@@ -23,9 +25,7 @@ export function isIOS(): boolean {
 }
 
 export function isTvDevice(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  const ua = navigator.userAgent || '';
-  return /\b(AFT\w*|Amazon|Android TV|Leanback|BRAVIA|SmartTV)\b/i.test(ua);
+  return isTvModeActive();
 }
 
 export function applyPlatformDocumentClasses(): void {
@@ -40,9 +40,7 @@ export function applyPlatformDocumentClasses(): void {
   } else {
     document.documentElement.classList.remove('is-ios');
   }
-  if (isTvDevice()) {
-    document.documentElement.classList.add('is-tv');
-  }
+  applyTvModeToDocument();
 }
 
 applyPlatformDocumentClasses();

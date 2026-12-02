@@ -7,6 +7,13 @@ import {
   useLiteModeActive,
   type LiteModePreference,
 } from '../utils/liteMode';
+import {
+  applyTvModeToDocument,
+  detectAutoTvDevice,
+  isTvModeActive,
+  useTvModeActive,
+  type TvModePreference,
+} from '../utils/tvMode';
 import type { LanguagePreference } from '../utils/locale';
 import {
   fetchWithBootRetry,
@@ -29,6 +36,11 @@ export {
   isLiteModeActive,
   useLiteModeActive,
   type LiteModePreference,
+  applyTvModeToDocument,
+  detectAutoTvDevice,
+  isTvModeActive,
+  useTvModeActive,
+  type TvModePreference,
 };
 
 export interface PlaybackPreferences {
@@ -53,6 +65,7 @@ export interface UserPreferences {
   downloadDir?: string;
   ambientShowcaseEnabled?: boolean;
   liteMode?: LiteModePreference;
+  tvMode?: TvModePreference;
 }
 
 export interface AddonEntry {
@@ -114,6 +127,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   downloadDir: '',
   ambientShowcaseEnabled: true,
   liteMode: 'auto',
+  tvMode: 'auto',
 };
 
 export function getMediaKey(item: Pick<MediaItem, 'media_type' | 'id'>): string {
@@ -406,6 +420,10 @@ function normalizePreferences(
       saved?.liteMode === 'on' || saved?.liteMode === 'off' || saved?.liteMode === 'auto'
         ? saved.liteMode
         : 'auto',
+    tvMode:
+      saved?.tvMode === 'on' || saved?.tvMode === 'off' || saved?.tvMode === 'auto'
+        ? saved.tvMode
+        : 'auto',
   };
 }
 
@@ -546,6 +564,10 @@ export function usePlayHubStorage() {
   useEffect(() => {
     applyLiteModeToDocument(preferences.liteMode ?? 'auto');
   }, [preferences.liteMode]);
+
+  useEffect(() => {
+    applyTvModeToDocument(preferences.tvMode ?? 'auto');
+  }, [preferences.tvMode]);
 
   // 1. Ao iniciar o app, carrega de GET /api/config e faz merge seguro com localStorage
   useEffect(() => {
@@ -965,6 +987,15 @@ export function usePlayHubStorage() {
     });
   }, []);
 
+  const setTvMode = useCallback((tvMode: TvModePreference) => {
+    applyTvModeToDocument(tvMode);
+    setPreferencesState((prev) => {
+      const next: UserPreferences = { ...prev, tvMode };
+      savePreferences(next);
+      return next;
+    });
+  }, []);
+
   const updatePlaybackPreference = useCallback(
     <K extends keyof PlaybackPreferences>(key: K, value: PlaybackPreferences[K]) => {
       setPreferencesState((prev) => {
@@ -1120,6 +1151,7 @@ export function usePlayHubStorage() {
     setDownloadDir,
     setAmbientShowcaseEnabled,
     setLiteMode,
+    setTvMode,
     updatePlaybackPreference,
     updateSourcePreference,
     exportBackupJson,

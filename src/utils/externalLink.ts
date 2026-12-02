@@ -23,6 +23,9 @@ declare global {
     PlayHubAndroid?: {
       openVideoUrl?: (url: string, title?: string, startPositionMs?: number) => boolean;
       tapWebView?: (normX: number, normY: number) => void;
+      hasExternalVideoPlayer?: () => boolean;
+      isAmazonDevice?: () => boolean;
+      openVlcStore?: () => boolean;
     };
     __playhubHandleBack?: () => 'handled' | 'exit';
     __playhubMediaKey?: (keyName: string) => void;
@@ -31,6 +34,41 @@ declare global {
 
 export const VLC_PLAY_STORE_URL =
   'https://play.google.com/store/apps/details?id=org.videolan.vlc';
+export const VLC_AMAZON_APPSTORE_URL = 'amzn://apps/android?p=org.videolan.vlc';
+
+export function isAmazonFireDevice(): boolean {
+  if (typeof window !== 'undefined') {
+    try {
+      if (window.PlayHubAndroid?.isAmazonDevice?.()) return true;
+    } catch {
+      // ignora
+    }
+  }
+  if (typeof navigator === 'undefined') return false;
+  return /\b(AFT\w*|Amazon)\b/i.test(navigator.userAgent || '');
+}
+
+export function hasExternalVideoPlayer(): boolean {
+  if (typeof window !== 'undefined' && window.PlayHubAndroid?.hasExternalVideoPlayer) {
+    try {
+      return Boolean(window.PlayHubAndroid.hasExternalVideoPlayer());
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+export async function openVlcStore(): Promise<void> {
+  if (typeof window !== 'undefined' && window.PlayHubAndroid?.openVlcStore) {
+    try {
+      if (window.PlayHubAndroid.openVlcStore()) return;
+    } catch {
+      // fallback abaixo
+    }
+  }
+  await openExternalUrl(isAmazonFireDevice() ? VLC_AMAZON_APPSTORE_URL : VLC_PLAY_STORE_URL);
+}
 
 export { isTauriRuntime };
 

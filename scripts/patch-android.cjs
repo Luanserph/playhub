@@ -29,6 +29,18 @@ function patchAndroidManifest() {
     xml = xml.replace(/<application\b/, '<application\n        android:usesCleartextTraffic="true"');
   }
 
+  // 1b. Forçar aceleração de hardware na <application> (corrige tela branca em vídeo no Fire OS 7)
+  xml = xml.replace(/<application\b([\s\S]*?)>/, (_match, attrs) => {
+    if (/android:hardwareAccelerated\s*=\s*"[^"]*"/.test(attrs)) {
+      return (
+        '<application' +
+        attrs.replace(/android:hardwareAccelerated\s*=\s*"[^"]*"/g, 'android:hardwareAccelerated="true"') +
+        '>'
+      );
+    }
+    return `<application\n        android:hardwareAccelerated="true"${attrs}>`;
+  });
+
   // 2. Banner para Android TV / Google TV / Fire TV Stick
   if (!/android:banner\s*=/.test(xml)) {
     xml = xml.replace(/<application\b/, '<application\n        android:banner="@mipmap/ic_launcher"');
@@ -48,21 +60,30 @@ function patchAndroidManifest() {
     );
   }
 
-  // 4. Evitar reinício da Activity ao girar a tela
+  // 4. Evitar reinício da Activity ao girar a tela + forçar hardwareAccelerated="true" na <activity>
   const cfgVal =
     'orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode';
-  xml = xml.replace(/<activity\b([\s\S]*?)>/, (match, attrs) => {
-    if (/android:configChanges\s*=\s*"[^"]*"/.test(attrs)) {
-      return (
-        '<activity' +
-        attrs.replace(
-          /android:configChanges\s*=\s*"[^"]*"/,
-          `android:configChanges="${cfgVal}"`,
-        ) +
-        '>'
+  xml = xml.replace(/<activity\b([\s\S]*?)>/, (_match, attrs) => {
+    let nextAttrs = attrs;
+    if (/android:configChanges\s*=\s*"[^"]*"/.test(nextAttrs)) {
+      nextAttrs = nextAttrs.replace(
+        /android:configChanges\s*=\s*"[^"]*"/,
+        `android:configChanges="${cfgVal}"`,
       );
+    } else {
+      nextAttrs = `\n            android:configChanges="${cfgVal}"${nextAttrs}`;
     }
-    return `<activity\n            android:configChanges="${cfgVal}"` + attrs + '>';
+
+    if (/android:hardwareAccelerated\s*=\s*"[^"]*"/.test(nextAttrs)) {
+      nextAttrs = nextAttrs.replace(
+        /android:hardwareAccelerated\s*=\s*"[^"]*"/g,
+        'android:hardwareAccelerated="true"',
+      );
+    } else {
+      nextAttrs = `\n            android:hardwareAccelerated="true"${nextAttrs}`;
+    }
+
+    return `<activity${nextAttrs}>`;
   });
 
   // 5. Categoria LEANBACK_LAUNCHER no intent-filter principal para aparecer na tela inicial da TV
@@ -90,7 +111,7 @@ function patchAndroidManifest() {
   }
 
   fs.writeFileSync(MANIFEST_PATH, xml, 'utf8');
-  console.log('=== AndroidManifest.xml atualizado (TV + Cleartext + Queries) ===');
+  console.log('=== AndroidManifest.xml atualizado (HW Accel + TV + Cleartext + Queries) ===');
   console.log(xml);
 }
 
@@ -125,6 +146,7 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
@@ -136,6 +158,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
@@ -147,12 +170,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
-import org.json.JSONObject
 import java.io.ByteArrayInputStream
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
-import java.util.concurrent.ConcurrentHashMap
 
 private val PLAYHUB_AD_DOMAINS = setOf(
     "doubleclick.net",
@@ -180,23 +198,6 @@ private val PLAYHUB_AD_DOMAINS = setOf(
     "mgid.com"
 )
 
-private val ADGUARD_BYPASS_DOMAINS = setOf(
-    "imdb.su",
-    "themoviedb.org",
-    "tmdb.org",
-    "youtube.com",
-    "youtu.be",
-    "youtube-nocookie.com",
-    "googlevideo.com",
-    "ytimg.com",
-    "fonts.googleapis.com",
-    "fonts.gstatic.com",
-    "dns.adguard-dns.com"
-)
-
-private val adGuardDnsCache = ConcurrentHashMap<String, Boolean>()
-private const val ADGUARD_CACHE_MAX_SIZE = 2000
-
 private fun isPlayHubAdHost(rawHost: String?): Boolean {
     val host = rawHost?.lowercase()?.trim() ?: return false
     if (host.isEmpty()) return false
@@ -221,70 +222,6 @@ private fun isPrivateLanOrLoopbackHost(host: String): Boolean {
     return false
 }
 
-private fun shouldSkipAdGuardLookup(host: String): Boolean {
-    if (isPrivateLanOrLoopbackHost(host)) return true
-    if (host.all { it.isDigit() || it == '.' }) return true
-    return ADGUARD_BYPASS_DOMAINS.any { domain ->
-        host == domain || host.endsWith(".$domain")
-    }
-}
-
-private fun isBlockedByAdGuardDns(rawHost: String?): Boolean {
-    val host = rawHost?.lowercase()?.trim() ?: return false
-    if (host.isEmpty() || shouldSkipAdGuardLookup(host)) return false
-
-    adGuardDnsCache[host]?.let { return it }
-
-    var conn: HttpURLConnection? = null
-    return try {
-        val encoded = URLEncoder.encode(host, "UTF-8")
-        val url = URL("https://dns.adguard-dns.com/resolve?name=$encoded&type=A")
-        conn = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 1200
-            readTimeout = 1200
-            setRequestProperty("Accept", "application/dns-json")
-        }
-        if (conn.responseCode != HttpURLConnection.HTTP_OK) {
-            return false
-        }
-        val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        val json = JSONObject(body)
-        val status = json.optInt("Status", 0)
-        val answers = json.optJSONArray("Answer")
-
-        var blocked = status != 0 || answers == null || answers.length() == 0
-        if (!blocked && answers != null) {
-            var hasValidARecord = false
-            for (i in 0 until answers.length()) {
-                val rec = answers.optJSONObject(i) ?: continue
-                val recType = rec.optInt("type", -1)
-                val data = rec.optString("data", "").trim()
-                if (data == "0.0.0.0" || data == "::") {
-                    blocked = true
-                    break
-                }
-                if (recType == 1 && data.isNotEmpty()) {
-                    hasValidARecord = true
-                }
-            }
-            if (!blocked && !hasValidARecord) {
-                blocked = true
-            }
-        }
-
-        if (adGuardDnsCache.size >= ADGUARD_CACHE_MAX_SIZE) {
-            adGuardDnsCache.clear()
-        }
-        adGuardDnsCache[host] = blocked
-        blocked
-    } catch (_: Exception) {
-        false
-    } finally {
-        conn?.disconnect()
-    }
-}
-
 private fun isAllowedMainFrameNavigation(uri: Uri?): Boolean {
     if (uri == null) return false
     val scheme = uri.scheme?.lowercase() ?: ""
@@ -307,13 +244,17 @@ private fun isAllowedMainFrameNavigation(uri: Uri?): Boolean {
     return false
 }
 
+/**
+ * WebViewClient 100% offline (sem consultas HTTP síncronas de DNS que travam CDNs de vídeo no Fire OS 7).
+ * Permite subframes (!request.isForMainFrame) para players Embed funcionarem sem bloqueios.
+ */
 class PlayHubAdBlockWebViewClient(private val delegate: WebViewClient?) : WebViewClient() {
     override fun shouldInterceptRequest(
         view: WebView?,
         request: WebResourceRequest?
     ): WebResourceResponse? {
         val host = request?.url?.host
-        if (isPlayHubAdHost(host) || isBlockedByAdGuardDns(host)) {
+        if (isPlayHubAdHost(host)) {
             return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
         }
         return delegate?.shouldInterceptRequest(view, request)
@@ -327,6 +268,9 @@ class PlayHubAdBlockWebViewClient(private val delegate: WebViewClient?) : WebVie
         val uri = request?.url
         if (isPlayHubAdHost(uri?.host)) {
             return true
+        }
+        if (request?.isForMainFrame == false) {
+            return false
         }
         if (request?.isForMainFrame == true && !isAllowedMainFrameNavigation(uri)) {
             return true
@@ -427,6 +371,13 @@ class PlayHubFullscreenChromeClient(private val activity: Activity) : WebChromeC
         onHideCustomView()
     }
 
+    // Evita o pôster cinza/branco padrão do Chromium WebView no Fire OS 7
+    override fun getDefaultVideoPoster(): Bitmap {
+        return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.BLACK)
+        }
+    }
+
     override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
         if (view == null) return
         if (customView != null) {
@@ -436,9 +387,13 @@ class PlayHubFullscreenChromeClient(private val activity: Activity) : WebChromeC
         customView = view
         customViewCallback = callback
 
+        activity.window.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
+        activity.window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+
         val decor = activity.window.decorView as? FrameLayout ?: return
         val container = FrameLayout(activity).apply {
             setBackgroundColor(Color.BLACK)
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             addView(
                 view,
                 FrameLayout.LayoutParams(
@@ -507,6 +462,58 @@ class PlayHubVideoBridge(
     private val activity: Activity,
     private val webViewProvider: () -> WebView?
 ) {
+    @JavascriptInterface
+    fun isAmazonDevice(): Boolean {
+        return Build.MANUFACTURER.equals("Amazon", ignoreCase = true) ||
+            Build.MODEL.startsWith("AFT", ignoreCase = true)
+    }
+
+    @JavascriptInterface
+    fun hasExternalVideoPlayer(): Boolean {
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(Uri.parse("http://127.0.0.1/test.mp4"), "video/*")
+            }
+            val handlers = activity.packageManager.queryIntentActivities(intent, 0)
+            handlers.isNotEmpty()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @JavascriptInterface
+    fun openVlcStore(): Boolean {
+        return try {
+            val isAmazon = isAmazonDevice()
+            val primaryUri = if (isAmazon) {
+                Uri.parse("amzn://apps/android?p=org.videolan.vlc")
+            } else {
+                Uri.parse("market://details?id=org.videolan.vlc")
+            }
+            val fallbackUri = if (isAmazon) {
+                Uri.parse("https://www.amazon.com/gp/mas/dl/android?p=org.videolan.vlc")
+            } else {
+                Uri.parse("https://play.google.com/store/apps/details?id=org.videolan.vlc")
+            }
+
+            val intent = Intent(Intent.ACTION_VIEW, primaryUri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (activity.packageManager.queryIntentActivities(intent, 0).isNotEmpty()) {
+                activity.startActivity(intent)
+                true
+            } else {
+                val webIntent = Intent(Intent.ACTION_VIEW, fallbackUri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                activity.startActivity(webIntent)
+                true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     @JavascriptInterface
     fun tapWebView(normX: Float, normY: Float) {
         val clampedX = normX.coerceIn(0f, 1f)
@@ -595,6 +602,10 @@ class MainActivity : TauriActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Força aceleração de hardware e fundo preto sólido para impedir tela branca no recorte de vídeo (Fire OS 7)
+        window.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
+        window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 val chrome = fullscreenChromeClient
@@ -652,6 +663,12 @@ class MainActivity : TauriActivity() {
     override fun onWebViewCreate(webView: WebView) {
         super.onWebViewCreate(webView)
         activeWebView = webView
+
+        window.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
+        window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+        webView.setBackgroundColor(Color.BLACK)
+        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+
         webView.settings.javaScriptCanOpenWindowsAutomatically = false
         webView.settings.setSupportMultipleWindows(false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -667,7 +684,7 @@ class MainActivity : TauriActivity() {
 `;
 
   fs.writeFileSync(mainKtPath, updated, 'utf8');
-  console.log('MainActivity.kt atualizado (VideoBridge + AdGuard DoH + Fullscreen + OnBackPressed) em:', mainKtPath);
+  console.log('MainActivity.kt atualizado (HW Accel + Offline AdBlock + VideoBridge/Amazon VLC + D-Pad) em:', mainKtPath);
 }
 
 patchAndroidManifest();

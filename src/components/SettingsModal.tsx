@@ -28,13 +28,16 @@ import {
 } from '../services/playerApi';
 import {
   detectAutoLiteMode,
+  detectAutoTvDevice,
   isLiteModeActive,
+  isTvModeActive,
   type AddonEntry,
   type DefaultPlayerMode,
   type LiteModePreference,
   type PlaybackPreferences,
   type SourcePreferences,
   type ThemeMode,
+  type TvModePreference,
   type UserPreferences,
 } from '../services/storage';
 import {
@@ -84,6 +87,7 @@ interface SettingsModalProps {
   onChangeDownloadDir?: (dir: string) => void;
   onChangeAmbientShowcase?: (enabled: boolean) => void;
   onChangeLiteMode?: (mode: LiteModePreference) => void;
+  onChangeTvMode?: (mode: TvModePreference) => void;
   onLaunchAmbientShowcase?: () => void;
   onExportBackup: (options?: { includeTmdbKey?: boolean }) => void;
   onImportBackup: (rawJson: string) => Promise<{ ok: boolean; error?: string }>;
@@ -134,6 +138,7 @@ export function SettingsModal({
   onChangeDownloadDir,
   onChangeAmbientShowcase,
   onChangeLiteMode,
+  onChangeTvMode,
   onLaunchAmbientShowcase,
   onExportBackup,
   onImportBackup,
@@ -714,6 +719,58 @@ export function SettingsModal({
                               key={opt.value}
                               type="button"
                               onClick={() => onChangeLiteMode(opt.value)}
+                              className={`min-h-9 rounded-lg px-2.5 text-xs font-medium transition-colors ${
+                                selected
+                                  ? 'bg-[var(--ph-btn-primary-bg)] text-[var(--ph-btn-primary-fg)]'
+                                  : 'text-[var(--ph-text-muted)] hover:bg-[var(--ph-hover)] hover:text-[var(--ph-text)]'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Modo TV (Controle Remoto / D-Pad) */}
+                {onChangeTvMode && (() => {
+                  const currentTvPref: TvModePreference = preferences.tvMode ?? 'auto';
+                  const tvActiveNow = isTvModeActive(currentTvPref);
+                  const autoTv = detectAutoTvDevice();
+                  const options: { value: TvModePreference; label: string }[] = [
+                    { value: 'auto', label: 'Automático' },
+                    { value: 'on', label: 'Ativado' },
+                    { value: 'off', label: 'Desativado' },
+                  ];
+
+                  return (
+                    <div className="mt-3.5 rounded-2xl border border-[var(--ph-border)] bg-[var(--ph-surface-2)] px-4 py-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[13px] font-medium text-[var(--ph-text)]">
+                          Modo TV (Controle Remoto / D-Pad)
+                        </p>
+                        <span className="rounded-md border border-[var(--ph-border)] bg-[var(--ph-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--ph-text-muted)]">
+                          {tvActiveNow ? 'Ativo' : 'Desativado'}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-[var(--ph-text-muted)]">
+                        Oculta atalhos de teclado e ativa barra fixa de controles D-Pad no player para Android TV e Fire TV Stick.
+                        {currentTvPref === 'auto'
+                          ? autoTv
+                            ? ' (TV detectada automaticamente)'
+                            : ' (Modo padrão detectado)'
+                          : ''}
+                      </p>
+                      <div className="mt-3 grid grid-cols-3 gap-1.5 rounded-xl border border-[var(--ph-border)] bg-[var(--ph-surface)] p-1">
+                        {options.map((opt) => {
+                          const selected = currentTvPref === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => onChangeTvMode(opt.value)}
                               className={`min-h-9 rounded-lg px-2.5 text-xs font-medium transition-colors ${
                                 selected
                                   ? 'bg-[var(--ph-btn-primary-bg)] text-[var(--ph-btn-primary-fg)]'

@@ -43,11 +43,13 @@ import {
 } from '../services/platform';
 import { NeuralDubbingController } from '../services/neuralDubbing';
 import {
-  openExternalUrl,
+  hasExternalVideoPlayer,
+  isAmazonFireDevice,
   openExternalVideoUrl,
   openIosExternalPlayer,
-  VLC_PLAY_STORE_URL,
+  openVlcStore,
 } from '../utils/externalLink';
+import { useTvModeActive } from '../utils/tvMode';
 import { isTvNavigationMode } from '../utils/tvSpatialNav';
 import {
   DEMO_TEST_STREAM,
@@ -183,7 +185,10 @@ export function VideoPlayer({
   const videoRef = useRef<HTMLVideoElement>(null);
   const playerStageRef = useRef<HTMLDivElement>(null);
   const backButtonRef = useRef<HTMLButtonElement>(null);
+  const tvPlayButtonRef = useRef<HTMLButtonElement>(null);
   const trackRef = useRef<HTMLTrackElement>(null);
+  const tvModeActive = useTvModeActive();
+  const runningOnAmazonFire = isAmazonFireDevice();
   const hlsRef = useRef<Hls | null>(null);
   const dubbingRef = useRef<NeuralDubbingController | null>(null);
   const startupTimerRef = useRef<number | null>(null);
@@ -2106,14 +2111,18 @@ export function VideoPlayer({
     scheduleControlsHide,
   ]);
 
-  // Auto-foco no palco do vídeo em ambiente TV (Android TV / Fire TV Stick) para dar Play com OK de imediato
+  // Auto-foco no botão Play da barra TV (ou no palco do vídeo) em ambiente TV para dar Play com OK de imediato
   useEffect(() => {
-    if (!isTvNavigationMode()) return;
+    if (!tvModeActive && !isTvNavigationMode()) return;
     const timer = window.setTimeout(() => {
-      playerStageRef.current?.focus();
-    }, 600);
+      if (tvModeActive && tvPlayButtonRef.current) {
+        tvPlayButtonRef.current.focus();
+      } else {
+        playerStageRef.current?.focus();
+      }
+    }, 450);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [tvModeActive]);
 
   // Bridge de teclas físicas de mídia do controle remoto (MainActivity.dispatchKeyEvent -> window.__playhubMediaKey)
   useEffect(() => {
@@ -2226,12 +2235,13 @@ export function VideoPlayer({
     effectiveDuration > 0 ? Math.min(100, (displayTime / effectiveDuration) * 100) : 0;
 
   return (
-    <motion.div
+    <div
       ref={containerRef}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.25 }}
+      style={{
+        backgroundColor: '#000000',
+        transform: 'none',
+        animation: 'none',
+      }}
       onMouseMove={(e) => {
         if (playerMode === 'native' && (e.movementX !== 0 || e.movementY !== 0)) {
           scheduleControlsHide();
@@ -2256,9 +2266,9 @@ export function VideoPlayer({
           void handleUploadSubtitleFile(file);
         }
       }}
-      className={`fixed inset-0 z-50 flex flex-col bg-black text-[#FAFAFA] select-none ${
-        playerMode === 'embed' || showControls ? 'cursor-default' : 'cursor-none'
-      }`}
+      className={`playhub-player-root fixed inset-0 z-50 flex flex-col bg-black text-[#FAFAFA] select-none ${
+        playerMode === 'embed' ? 'playhub-embed-root ' : ''
+      }${playerMode === 'embed' || showControls ? 'cursor-default' : 'cursor-none'}`}
     >
       {/* Input oculto para upload de legenda própria (.srt / .vtt / .ass) */}
       <input
@@ -2308,7 +2318,7 @@ export function VideoPlayer({
             playerMode === 'embed' ? 'h-10' : 'h-14'
           }`}
         >
-          <span className="h-1 w-10 rounded-full bg-white/30 shadow-sm backdrop-blur-sm transition-colors hover:bg-white/60" />
+          <span className="h-1 w-10 rounded-full bg-white/30 shadow-sm transition-colors hover:bg-white/60" />
         </div>
       )}
 
@@ -2321,11 +2331,11 @@ export function VideoPlayer({
         onFocus={() => setStageFocused(true)}
         onBlur={() => setStageFocused(false)}
         onKeyDown={handleStageKeyDown}
-        className={`pointer-events-none absolute inset-x-0 bottom-0 top-16 z-20 outline-none transition-shadow ${
-          stageFocused ? 'ring-2 ring-inset ring-white/75' : ''
-        }`}
+        className={`pointer-events-none absolute inset-x-0 top-16 z-20 outline-none transition-shadow ${
+          tvModeActive ? 'bottom-20' : 'bottom-0'
+        } ${stageFocused ? 'ring-2 ring-inset ring-white/75' : ''}`}
       >
-        {stageFocused && (
+        {stageFocused && !tvModeActive && (
           <div className="absolute bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/15 bg-black/85 px-4 py-1.5 text-[11px] font-medium tracking-wide text-white/95 shadow-lg">
             OK: Play/Pause · ← →: ±10s · ↑: Menu
           </div>
@@ -2334,13 +2344,23 @@ export function VideoPlayer({
 
       {/* Mídia: Vídeo Nativo ou Embed (imdb.su) */}
       {playerMode === 'embed' ? (
-        <div className="relative h-full w-full bg-black">
+        <div
+          style={{
+            backgroundColor: '#000000',
+            transform: 'none',
+            animation: 'none',
+          }}
+          className={`playhub-embed-safe relative h-full w-full bg-black ${
+            tvModeActive ? 'pb-20' : ''
+          }`}
+        >
           <iframe
             key={`${embedUrl}-${blockPopups ? 'sandboxed' : 'free'}`}
             src={embedUrl}
             title={request.title}
             allowFullScreen
             referrerPolicy="origin"
+            style={{ backgroundColor: '#000000', colorScheme: 'dark' }}
             {...(blockPopups
               ? { sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation' }
               : {})}
@@ -2744,11 +2764,15 @@ export function VideoPlayer({
                   </p>
                   <button
                     type="button"
-                    onClick={() => void openExternalUrl(VLC_PLAY_STORE_URL)}
+                    onClick={() => void openVlcStore()}
                     className="mt-2.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
-                    <span>Instalar VLC na Play Store</span>
+                    <span>
+                      {runningOnAmazonFire
+                        ? 'Instalar VLC na Amazon Appstore'
+                        : 'Instalar VLC na Play Store'}
+                    </span>
                   </button>
                 </div>
               )}
@@ -2815,10 +2839,12 @@ export function VideoPlayer({
                 {!noAndroidVideoApp && isAndroidStandalone && (
                   <button
                     type="button"
-                    onClick={() => void openExternalUrl(VLC_PLAY_STORE_URL)}
+                    onClick={() => void openVlcStore()}
                     className="mt-1 text-[11px] text-white/55 underline underline-offset-2 transition-colors hover:text-white"
                   >
-                    Não tem o VLC? Instalar VLC for Android (ou Nova / MX Player)
+                    {runningOnAmazonFire
+                      ? 'Não tem o VLC? Instalar VLC pela Amazon Appstore'
+                      : 'Não tem o VLC? Instalar VLC for Android (ou Nova / MX Player)'}
                   </button>
                 )}
               </div>
@@ -2940,7 +2966,7 @@ export function VideoPlayer({
                 : 'pointer-events-none -translate-y-full opacity-0'
             } ${
               playerMode === 'embed' || phase === 'error' || isUnsupportedStandaloneSource
-                ? 'min-h-16 border-b border-white/[0.08] bg-[#09090B]/95 pb-2.5 pt-[calc(var(--safe-top,0px)+10px)] backdrop-blur-md'
+                ? 'min-h-16 border-b border-white/[0.08] bg-[#09090B] pb-2.5 pt-[calc(var(--safe-top,0px)+10px)]'
                 : 'bg-gradient-to-b from-black/80 via-black/40 to-transparent pb-10 pt-[calc(var(--safe-top,0px)+16px)]'
             }`}
           >
@@ -3874,6 +3900,140 @@ export function VideoPlayer({
             )}
         </div>
       )}
-    </motion.div>
+
+      {/* Barra fixa inferior otimizada para controle remoto D-Pad (Modo TV: Fire TV Stick / Android TV) */}
+      {tvModeActive && (
+        <div
+          role="toolbar"
+          aria-label="Controles do controle remoto"
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-white/15 bg-[#09090B] px-4 py-2.5 pb-[calc(var(--safe-bottom,0px)+10px)]"
+        >
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (playerMode === 'embed') {
+                  window.PlayHubAndroid?.tapWebView?.(0.13, 0.93);
+                  showOsd('-15s');
+                } else {
+                  seekBy(-15);
+                  scheduleControlsHide();
+                }
+              }}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#18181B] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-white/15"
+            >
+              <RotateCcw className="h-4 w-4" />
+              <span>◀◀ -15s</span>
+            </button>
+
+            <button
+              ref={tvPlayButtonRef}
+              type="button"
+              data-tv-autofocus="true"
+              onClick={() => {
+                if (playerMode === 'embed') {
+                  window.PlayHubAndroid?.tapWebView?.(0.5, 0.5);
+                  showOsd('Play / Pause');
+                } else {
+                  togglePlay();
+                  scheduleControlsHide();
+                }
+              }}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-white px-5 text-xs font-bold text-zinc-950 transition-colors hover:bg-zinc-200"
+            >
+              {playerMode === 'native' && isPlaying ? (
+                <>
+                  <Pause className="h-4 w-4 fill-zinc-950" />
+                  <span>⏸ Pause</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-4 w-4 fill-zinc-950" />
+                  <span>▶ Play / ⏸ Pause</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (playerMode === 'embed') {
+                  window.PlayHubAndroid?.tapWebView?.(0.19, 0.93);
+                  showOsd('+15s');
+                } else {
+                  seekBy(15);
+                  scheduleControlsHide();
+                }
+              }}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#18181B] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-white/15"
+            >
+              <RotateCw className="h-4 w-4" />
+              <span>▶▶ +15s</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSwitchMode(playerMode === 'embed' ? 'native' : 'embed')}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#18181B] px-3.5 text-xs font-medium text-white transition-colors hover:bg-white/15"
+            >
+              <Server className="h-4 w-4" />
+              <span>{playerMode === 'embed' ? 'Ir p/ Nativo' : 'Ir p/ Embed'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (isAndroid() && !hasExternalVideoPlayer()) {
+                  showOsd(
+                    runningOnAmazonFire
+                      ? 'Abrindo VLC na Amazon Appstore...'
+                      : 'Abrindo VLC na Play Store...'
+                  );
+                  void openVlcStore();
+                  return;
+                }
+                if (directHttpExternalUrl) {
+                  void handleOpenExternalPlayer();
+                } else if (externalStreamUrl) {
+                  void openExternalVideoUrl(externalStreamUrl, request.title);
+                } else {
+                  showOsd('Selecione uma fonte no Player Nativo para enviar ao VLC');
+                  handleSwitchMode('native');
+                }
+              }}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#18181B] px-3.5 text-xs font-medium text-white transition-colors hover:bg-white/15"
+            >
+              <ExternalLink className="h-4 w-4" />
+              <span>VLC / Externo</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (playerMode === 'embed') {
+                  window.PlayHubAndroid?.tapWebView?.(0.94, 0.93);
+                  showOsd('Tela cheia');
+                } else {
+                  toggleFullscreen();
+                }
+              }}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#18181B] px-3.5 text-xs font-medium text-white transition-colors hover:bg-white/15"
+            >
+              <Maximize className="h-4 w-4" />
+              <span>Tela Cheia</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleClose}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#18181B] px-3.5 text-xs font-medium text-white/90 transition-colors hover:bg-white/15"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Voltar</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

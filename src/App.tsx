@@ -136,6 +136,7 @@ export default function App() {
     setDownloadDir,
     setAmbientShowcaseEnabled,
     setLiteMode,
+    setTvMode,
     updatePlaybackPreference,
     updateSourcePreference,
     exportBackupJson,
@@ -1291,6 +1292,7 @@ export default function App() {
             }}
             onChangeAmbientShowcase={setAmbientShowcaseEnabled}
             onChangeLiteMode={setLiteMode}
+            onChangeTvMode={setTvMode}
             onLaunchAmbientShowcase={() => setAmbientOpen(true)}
             onExportBackup={exportBackupJson}
             onImportBackup={importBackupJson}

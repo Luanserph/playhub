@@ -3,10 +3,12 @@ import { createRoot } from 'react-dom/client';
 import './index.css';
 import { applyPlatformDocumentClasses, isTauriRuntime } from './services/platform';
 import { applyLiteModeToDocument } from './utils/liteMode';
+import { applyTvModeToDocument } from './utils/tvMode';
 import App from './App.tsx';
 
 applyPlatformDocumentClasses();
 applyLiteModeToDocument();
+applyTvModeToDocument();
 
 // Registra o Service Worker leve do PWA APENAS no modo Web (nunca dentro do Tauri)
 if (

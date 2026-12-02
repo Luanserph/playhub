@@ -380,6 +380,32 @@ a:focus-visible,
 }
 
 /* Foco de altíssima visibilidade para controle remoto (Android TV / Fire TV Stick / Modo Lite) */
+.playhub-tv kbd {
+  display: none !important;
+}
+
+/* Proteção contra tela branca no WebView Fire OS 7: remove bloqueios de composição sobre o iframe do Embed */
+.playhub-embed-root,
+.playhub-embed-safe,
+.playhub-tv .playhub-player-root,
+.playhub-lite .playhub-player-root {
+  animation: none !important;
+  transform: none !important;
+  will-change: auto !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background-color: #000000 !important;
+}
+
+.playhub-embed-root [class*="backdrop-blur"],
+.playhub-embed-safe [class*="backdrop-blur"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.playhub-tv button:focus-visible,
+.playhub-tv a:focus-visible,
+.playhub-tv [tabindex="0"]:focus-visible,
 .is-tv button:focus-visible,
 .is-tv a:focus-visible,
 .is-tv [tabindex="0"]:focus-visible,
@@ -393,11 +419,13 @@ a:focus-visible,
   z-index: 30;
 }
 
+.playhub-tv .ph-ambient-card:focus-visible,
 .is-tv .ph-ambient-card:focus-visible,
 .playhub-lite .ph-ambient-card:focus-visible {
   transform: scale(1.04) translateY(-3px) !important;
 }
 
+.playhub-tv [data-tv-player-stage="true"]:focus-visible,
 .is-tv [data-tv-player-stage="true"]:focus-visible,
 .playhub-lite [data-tv-player-stage="true"]:focus-visible {
   outline: none !important;
