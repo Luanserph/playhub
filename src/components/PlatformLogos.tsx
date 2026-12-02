@@ -6,6 +6,7 @@ export type HubLogoId = PlatformId | 'anime' | 'kids';
 interface PlatformLogoProps {
   id: HubLogoId;
   className?: string;
+  preserveAspectRatio?: string;
 }
 
 /**
@@ -14,7 +15,11 @@ interface PlatformLogoProps {
  * Usam `currentColor` para transição elegante de branco translúcido (repouso)
  * para a cor oficial da marca no hover/foco/ativo ou no fundo animado.
  */
-export function PlatformLogo({ id, className = 'h-7 w-auto' }: PlatformLogoProps) {
+export function PlatformLogo({
+  id,
+  className = 'h-7 w-auto',
+  preserveAspectRatio = 'xMidYMid meet',
+}: PlatformLogoProps) {
   const uid = useId();
   const netflixArchId = `ph-netflix-arch-${uid.replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
@@ -24,6 +29,7 @@ export function PlatformLogo({ id, className = 'h-7 w-auto' }: PlatformLogoProps
       return (
         <svg
           viewBox="0 0 180 48"
+          preserveAspectRatio={preserveAspectRatio}
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
           aria-label="Netflix"
@@ -58,6 +64,7 @@ export function PlatformLogo({ id, className = 'h-7 w-auto' }: PlatformLogoProps
       return (
         <svg
           viewBox="0 0 148 52"
+          preserveAspectRatio={preserveAspectRatio}
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
           aria-label="Max"
@@ -85,6 +92,7 @@ export function PlatformLogo({ id, className = 'h-7 w-auto' }: PlatformLogoProps
       return (
         <svg
           viewBox="0 0 188 64"
+          preserveAspectRatio={preserveAspectRatio}
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
           aria-label="Disney+"
@@ -92,32 +100,32 @@ export function PlatformLogo({ id, className = 'h-7 w-auto' }: PlatformLogoProps
         >
           {/* Arco orbital característico */}
           <path
-            d="M18 33 C 42 5, 118 4, 154 27"
+            d="M16 33 C 42 5, 118 4, 154 27"
             stroke="currentColor"
-            strokeWidth="2.8"
+            strokeWidth="3.5"
             strokeLinecap="round"
-            opacity="0.92"
+            opacity="0.96"
           />
-          <circle cx="155" cy="27.5" r="2.2" fill="currentColor" />
+          <circle cx="155" cy="27.5" r="2.6" fill="currentColor" />
           {/* Wordmark Disney estilizado */}
           <text
             x="79"
-            y="50"
+            y="51"
             textAnchor="middle"
             fill="currentColor"
             fontFamily="'Georgia', 'Palatino Linotype', 'Times New Roman', serif"
-            fontSize="36"
+            fontSize="38"
             fontStyle="italic"
-            fontWeight="700"
+            fontWeight="800"
             letterSpacing="0.4"
           >
             Disney
           </text>
           {/* Símbolo '+' nítido */}
           <path
-            d="M158 31 V49 M149 40 H167"
+            d="M159 30 V50 M149 40 H169"
             stroke="currentColor"
-            strokeWidth="4.2"
+            strokeWidth="4.8"
             strokeLinecap="round"
           />
         </svg>
@@ -128,6 +136,7 @@ export function PlatformLogo({ id, className = 'h-7 w-auto' }: PlatformLogoProps
       return (
         <svg
           viewBox="0 0 186 58"
+          preserveAspectRatio={preserveAspectRatio}
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
           aria-label="Prime Video"
@@ -139,23 +148,23 @@ export function PlatformLogo({ id, className = 'h-7 w-auto' }: PlatformLogoProps
             textAnchor="middle"
             fill="currentColor"
             fontFamily="'Inter', 'SF Pro Display', 'Segoe UI', sans-serif"
-            fontSize="27"
-            fontWeight="700"
+            fontSize="30"
+            fontWeight="800"
             letterSpacing="-0.5"
           >
             prime video
           </text>
           {/* Seta curva característica */}
           <path
-            d="M42 41 C 74 53, 116 53, 146 41"
+            d="M38 42 C 72 55, 116 55, 149 42"
             stroke="currentColor"
-            strokeWidth="3.6"
+            strokeWidth="4.2"
             strokeLinecap="round"
           />
           <path
-            d="M137 38 L148 40.5 L143 50"
+            d="M139 38.5 L151 41.2 L145.5 51.5"
             stroke="currentColor"
-            strokeWidth="3.4"
+            strokeWidth="4"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -167,6 +176,7 @@ export function PlatformLogo({ id, className = 'h-7 w-auto' }: PlatformLogoProps
       return (
         <svg
           viewBox="0 0 156 54"
+          preserveAspectRatio={preserveAspectRatio}
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
           aria-label="Apple TV+"
@@ -201,35 +211,36 @@ export function PlatformLogo({ id, className = 'h-7 w-auto' }: PlatformLogoProps
       // Montanha estilizada com arco de estrelas + wordmark geométrico e '+'
       return (
         <svg
-          viewBox="0 0 212 62"
+          viewBox="0 0 218 62"
+          preserveAspectRatio={preserveAspectRatio}
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
           aria-label="Paramount+"
           className={className}
         >
-          {/* Montanha minimalista */}
+          {/* Montanha minimalista reforçada */}
           <path
-            d="M14 42 L28 19 L36 31 L42 23 L54 42 Z"
+            d="M8 45 L24 17 L33 31 L40 21 L54 45 Z"
             fill="currentColor"
-            opacity="0.92"
+            opacity="0.98"
           />
           {/* Arco de estrelas */}
-          <circle cx="15" cy="24" r="1.7" fill="currentColor" />
-          <circle cx="20" cy="14" r="1.8" fill="currentColor" />
-          <circle cx="29" cy="9" r="2" fill="currentColor" />
-          <circle cx="39" cy="9" r="2" fill="currentColor" />
-          <circle cx="48" cy="14" r="1.8" fill="currentColor" />
-          <circle cx="53" cy="24" r="1.7" fill="currentColor" />
+          <circle cx="9" cy="24" r="2.1" fill="currentColor" />
+          <circle cx="15" cy="13" r="2.2" fill="currentColor" />
+          <circle cx="25" cy="8" r="2.4" fill="currentColor" />
+          <circle cx="37" cy="8" r="2.4" fill="currentColor" />
+          <circle cx="47" cy="13" r="2.2" fill="currentColor" />
+          <circle cx="53" cy="24" r="2.1" fill="currentColor" />
           {/* Wordmark Paramount+ */}
           <text
-            x="130"
-            y="41"
+            x="136"
+            y="43"
             textAnchor="middle"
             fill="currentColor"
             fontFamily="'Inter', 'SF Pro Display', 'Segoe UI', sans-serif"
-            fontSize="24"
-            fontWeight="700"
-            letterSpacing="-0.4"
+            fontSize="27"
+            fontWeight="800"
+            letterSpacing="-0.5"
           >
             Paramount+
           </text>
@@ -241,6 +252,7 @@ export function PlatformLogo({ id, className = 'h-7 w-auto' }: PlatformLogoProps
       return (
         <svg
           viewBox="0 0 156 50"
+          preserveAspectRatio={preserveAspectRatio}
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
           aria-label="Hulu"
@@ -265,29 +277,30 @@ export function PlatformLogo({ id, className = 'h-7 w-auto' }: PlatformLogoProps
       // Tipografia slab/serif marcante com estética de terror/suspense
       return (
         <svg
-          viewBox="0 0 198 50"
+          viewBox="0 0 202 52"
+          preserveAspectRatio={preserveAspectRatio}
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
           aria-label="Shudder"
           className={className}
         >
           <text
-            x="99"
-            y="36"
+            x="101"
+            y="37"
             textAnchor="middle"
             fill="currentColor"
             fontFamily="'Rockwell', 'Georgia', 'Times New Roman', serif"
-            fontSize="31"
+            fontSize="34"
             fontWeight="900"
-            letterSpacing="3.4"
+            letterSpacing="2.8"
           >
             SHUDDER
           </text>
           {/* Corte dramático sob o wordmark */}
           <path
-            d="M20 43 H178 L168 46 H30 Z"
+            d="M16 44 H186 L176 48 H26 Z"
             fill="currentColor"
-            opacity="0.7"
+            opacity="0.88"
           />
         </svg>
       );

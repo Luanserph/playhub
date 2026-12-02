@@ -1,19 +1,29 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Info, Loader2, Play, Star } from 'lucide-react';
+import type { PlatformConfig } from '../config/platforms';
 import { getImageUrl, getMediaDetails, handleTmdbImageError } from '../services/tmdb';
 import type { MediaItem, PlayRequest } from '../types/media';
 import { useAmbientRgb } from '../utils/ambientColor';
+import { useLiteModeActive } from '../utils/liteMode';
+import { PlatformLogo } from './PlatformLogos';
 
 interface HeroSectionProps {
   items: MediaItem[];
+  previewPlatform?: PlatformConfig | null;
   onOpenDetails: (item: MediaItem) => void;
   onPlay: (item: MediaItem, req: PlayRequest) => void;
 }
 
 const ROTATE_INTERVAL_MS = 7500;
 
-export function HeroSection({ items, onOpenDetails, onPlay }: HeroSectionProps) {
+export function HeroSection({
+  items,
+  previewPlatform = null,
+  onOpenDetails,
+  onPlay,
+}: HeroSectionProps) {
+  const liteMode = useLiteModeActive();
   const featured = useMemo(() => items.slice(0, 5), [items]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -94,12 +104,64 @@ export function HeroSection({ items, onOpenDetails, onPlay }: HeroSectionProps) 
 
       {/* Gradientes cinematográficos + brilho ambiente dinâmico da cor da arte */}
       <div
-        className="animate-hero-breathe pointer-events-none absolute inset-0 transition-all duration-700"
+        className="animate-hero-breathe pointer-events-none absolute inset-0 transition-all duration-350"
         style={{
-          background:
-            'radial-gradient(ellipse 85% 65% at 18% 82%, rgba(var(--ambient-rgb), 0.22) 0%, transparent 68%)',
+          background: previewPlatform
+            ? `radial-gradient(ellipse 85% 70% at 22% 76%, rgba(${previewPlatform.primaryRgb}, 0.38) 0%, rgba(${previewPlatform.secondaryRgb}, 0.18) 46%, transparent 74%)`
+            : 'radial-gradient(ellipse 85% 65% at 18% 82%, rgba(var(--ambient-rgb), 0.22) 0%, transparent 68%)',
         }}
       />
+
+      {/* Prévia dinâmica da plataforma em hover na Glassy Sidebar (Ambilight + Logo SVG desfocada) */}
+      <AnimatePresence>
+        {previewPlatform && (
+          <motion.div
+            key={`hero-preview-${previewPlatform.id}`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-[5] overflow-hidden"
+          >
+            {!liteMode && (
+              <>
+                <div
+                  className="animate-aurora-a absolute -right-[8%] -top-[12%] h-[58vh] w-[54vw] rounded-full blur-3xl"
+                  style={{
+                    background: `radial-gradient(circle, rgba(${previewPlatform.primaryRgb}, 0.34) 0%, rgba(${previewPlatform.secondaryRgb}, 0.16) 50%, transparent 72%)`,
+                  }}
+                />
+                <div className="absolute inset-0 flex items-center justify-end pr-[5vw] sm:pr-[8vw]">
+                  <div
+                    className="animate-brand-float opacity-[0.22] blur-[4px]"
+                    style={{
+                      color: previewPlatform.accentHex,
+                      filter: `blur(4px) drop-shadow(0 0 42px rgba(${previewPlatform.primaryRgb}, 0.65))`,
+                    }}
+                  >
+                    <PlatformLogo
+                      id={previewPlatform.id}
+                      className="h-[clamp(96px,18vw,220px)] w-auto max-w-[70vw]"
+                    />
+                  </div>
+                </div>
+              </>
+            )}
+
+            <div className="absolute right-6 top-6 hidden items-center gap-2 rounded-full border border-white/15 bg-black/70 px-3.5 py-1.5 text-[11px] font-medium text-white/90 sm:inline-flex">
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{
+                  backgroundColor: previewPlatform.accentHex,
+                  boxShadow: `0 0 10px rgba(${previewPlatform.primaryRgb}, 0.9)`,
+                }}
+              />
+              <span>Hub {previewPlatform.name}</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div
         className="pointer-events-none absolute inset-0"
         style={{

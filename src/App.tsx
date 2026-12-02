@@ -151,6 +151,8 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [activePlatform, setActivePlatform] = useState<PlatformId | null>(null);
+  const [hoveredPlatform, setHoveredPlatform] = useState<PlatformId | null>(null);
+  const hoverPlatformTimerRef = useRef<number | null>(null);
   const [movieInitialSort, setMovieInitialSort] = useState<DiscoverSortBy>('popularity.desc');
   const [tvInitialSort, setTvInitialSort] = useState<DiscoverSortBy>('popularity.desc');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -190,7 +192,31 @@ export default function App() {
   const lastBackTapRef = useRef(0);
   const exitToastTimerRef = useRef<number | null>(null);
   const handleClosePlayer = useCallback(() => setActiveSession(null), []);
+  const handleHoverPlatform = useCallback((id: PlatformId | null) => {
+    if (hoverPlatformTimerRef.current !== null) {
+      window.clearTimeout(hoverPlatformTimerRef.current);
+      hoverPlatformTimerRef.current = null;
+    }
+    hoverPlatformTimerRef.current = window.setTimeout(() => {
+      setHoveredPlatform(id);
+      hoverPlatformTimerRef.current = null;
+    }, 120);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (hoverPlatformTimerRef.current !== null) {
+        window.clearTimeout(hoverPlatformTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleOpenPlatform = useCallback((id: PlatformId) => {
+    if (hoverPlatformTimerRef.current !== null) {
+      window.clearTimeout(hoverPlatformTimerRef.current);
+      hoverPlatformTimerRef.current = null;
+    }
+    setHoveredPlatform(null);
     setActivePlatform(id);
     setActiveTab('platform');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -780,10 +806,13 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[var(--ph-bg)] text-[var(--ph-text)]">
-      {/* Navegação responsiva: Sidebar Desktop + Dock Mobile */}
+      {/* Navegação responsiva: Glassy Sidebar V10 (Desktop/Tablet) + Dock Mobile */}
       <Navigation
         activeTab={activeTab}
+        activePlatform={activePlatform}
         onSelectTab={handleTabChange}
+        onSelectPlatform={handleOpenPlatform}
+        onHoverPlatform={handleHoverPlatform}
         onOpenSearch={() => setSearchOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenGuide={() => setGuideOpen(true)}
@@ -797,8 +826,8 @@ export default function App() {
       {/* Área principal */}
       <motion.main
         initial={false}
-        animate={{ paddingLeft: isDesktop ? (sidebarCollapsed ? 76 : 228) : 0 }}
-        transition={{ type: 'spring', stiffness: 340, damping: 32 }}
+        animate={{ paddingLeft: isDesktop ? (sidebarCollapsed ? 88 : 296) : 0 }}
+        transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
         className="min-h-screen pb-28 md:pb-16"
       >
         {/* Topbar minimalista no Mobile (logo + ações + barra discreta de Hubs) */}
@@ -949,6 +978,7 @@ export default function App() {
                   {heroItems.length > 0 && (
                     <HeroSection
                       items={heroItems}
+                      previewPlatform={hoveredPlatform ? PLATFORM_BY_ID[hoveredPlatform] : null}
                       onOpenDetails={handleSelectItem}
                       onPlay={handlePlay}
                     />
