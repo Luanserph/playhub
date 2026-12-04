@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "1.0.8"
+version = "1.0.9"
 description = "PlayHub - Cinema em casa com catálogo editorial e player nativo"
 authors = ["PlayHub"]
 license = ""
@@ -35,7 +35,7 @@ tokio-util = { version = "0.7", features = ["io"] }
 axum = "0.8"
 http = "1"
 bytes = "1"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip", "deflate"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "charset", "json", "gzip", "deflate"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-shell = "2"
