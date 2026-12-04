@@ -94,4 +94,9 @@ export interface PlayRequest {
   offlineDownloadId?: string;
   offlineHasSubtitle?: boolean;
   offlineFileName?: string;
+  directStreamUrl?: string;
+  directStreamName?: string;
+  directStreamGroup?: string;
+  directStreamLogo?: string | null;
+  isLive?: boolean;
 }

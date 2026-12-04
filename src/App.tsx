@@ -40,6 +40,9 @@ const DownloadsView = lazy(() =>
 const KidsHub = lazy(() =>
   import('./components/KidsHub').then((m) => ({ default: m.KidsHub })),
 );
+const LiveTvHub = lazy(() =>
+  import('./components/LiveTvHub').then((m) => ({ default: m.LiveTvHub })),
+);
 const PlatformHub = lazy(() =>
   import('./components/PlatformHub').then((m) => ({ default: m.PlatformHub })),
 );
@@ -83,6 +86,7 @@ import {
   type AppUpdate,
   type UpdateDownloadProgress,
 } from './services/updater';
+import type { IptvEntry } from './services/iptvService';
 import type { MediaItem, MediaType, PlayRequest } from './types/media';
 import { installExternalLinkInterceptor, isTauriRuntime } from './utils/externalLink';
 import { resolveLanguageConfig } from './utils/locale';
@@ -94,6 +98,28 @@ interface ActivePlayerSession {
   req: PlayRequest;
   initialTimeSeconds?: number;
   initialProgressPercent?: number;
+  liveChannels?: IptvEntry[];
+  liveChannelIndex?: number;
+}
+
+function buildIptvSessionItem(entry: IptvEntry): MediaItem {
+  // ID numérico negativo determinístico para nunca colidir com IDs do TMDB
+  let hash = 0;
+  for (let i = 0; i < entry.id.length; i++) {
+    hash = (hash * 31 + entry.id.charCodeAt(i)) | 0;
+  }
+  const safeId = -(Math.abs(hash) || 1);
+  return {
+    id: safeId,
+    media_type: entry.isSeries ? 'tv' : 'movie',
+    title: entry.name,
+    name: entry.name,
+    poster_path: null,
+    backdrop_path: null,
+    overview: entry.group,
+    vote_average: 0,
+    vote_count: 0,
+  };
 }
 
 function mergeUniqueMedia(...lists: MediaItem[][]): MediaItem[] {
@@ -772,6 +798,84 @@ export default function App() {
     });
   }, []);
 
+  const handlePlayLiveChannel = useCallback(
+    (channel: IptvEntry, channelList: IptvEntry[], index: number) => {
+      setSelected(null);
+      setActiveSession({
+        item: buildIptvSessionItem(channel),
+        req: {
+          tmdbId: 0,
+          imdbId: `iptv-live-${channel.id}`,
+          type: 'movie',
+          title: channel.name,
+          directStreamUrl: channel.url,
+          directStreamName: channel.name,
+          directStreamGroup: channel.group,
+          directStreamLogo: channel.logo,
+          isLive: true,
+        },
+        liveChannels: channelList,
+        liveChannelIndex: index,
+      });
+    },
+    []
+  );
+
+  const handlePlayVodEntry = useCallback((entry: IptvEntry) => {
+    setSelected(null);
+    setActiveSession({
+      item: buildIptvSessionItem(entry),
+      req: {
+        tmdbId: 0,
+        imdbId: `iptv-vod-${entry.id}`,
+        type: entry.isSeries ? 'tv' : 'movie',
+        title: entry.name,
+        season: entry.season,
+        episode: entry.episode,
+        directStreamUrl: entry.url,
+        directStreamName: entry.name,
+        directStreamGroup: entry.group,
+        directStreamLogo: entry.logo,
+        isLive: false,
+      },
+    });
+  }, []);
+
+  const handleSwitchLiveChannel = useCallback((delta: number) => {
+    setActiveSession((prev) => {
+      if (!prev?.liveChannels || prev.liveChannels.length <= 1) return prev;
+      const total = prev.liveChannels.length;
+      const currentIdx = prev.liveChannelIndex ?? 0;
+      const nextIdx = (currentIdx + delta + total) % total;
+      const nextChannel = prev.liveChannels[nextIdx];
+      if (!nextChannel) return prev;
+      return {
+        item: buildIptvSessionItem(nextChannel),
+        req: {
+          tmdbId: 0,
+          imdbId: `iptv-live-${nextChannel.id}`,
+          type: 'movie',
+          title: nextChannel.name,
+          directStreamUrl: nextChannel.url,
+          directStreamName: nextChannel.name,
+          directStreamGroup: nextChannel.group,
+          directStreamLogo: nextChannel.logo,
+          isLive: true,
+        },
+        liveChannels: prev.liveChannels,
+        liveChannelIndex: nextIdx,
+      };
+    });
+  }, []);
+
+  const handlePrevChannel = useCallback(() => {
+    handleSwitchLiveChannel(-1);
+  }, [handleSwitchLiveChannel]);
+
+  const handleNextChannel = useCallback(() => {
+    handleSwitchLiveChannel(1);
+  }, [handleSwitchLiveChannel]);
+
   const handleTabChange = useCallback((tab: NavTab) => {
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1115,6 +1219,23 @@ export default function App() {
                 onToggleWatchlist={toggleWatchlist}
                 onSelect={handleSelectItem}
                 onPlay={handlePlay}
+              />
+            </Suspense>
+          )}
+
+          {activeTab === 'live' && (
+            <Suspense
+              key="tab-live"
+              fallback={
+                <div className="h-[58vh] w-full animate-pulse bg-[var(--ph-surface)]" />
+              }
+            >
+              <LiveTvHub
+                m3uUrl={preferences.sources.iptvM3uUrl}
+                epgUrl={preferences.sources.iptvEpgUrl}
+                onPlayLiveChannel={handlePlayLiveChannel}
+                onPlayVodEntry={handlePlayVodEntry}
+                onOpenSettings={() => setSettingsOpen(true)}
               />
             </Suspense>
           )}
@@ -1492,7 +1613,7 @@ export default function App() {
               }
             >
               <VideoPlayer
-                key={`${activeSession.req.imdbId}-${activeSession.req.season ?? 0}-${activeSession.req.episode ?? 0}`}
+                key={`${activeSession.req.imdbId}-${activeSession.req.season ?? 0}-${activeSession.req.episode ?? 0}-${activeSession.req.directStreamUrl ?? ''}`}
                 item={activeSession.item}
                 request={activeSession.req}
                 addons={addonUrls}
@@ -1510,7 +1631,23 @@ export default function App() {
                 onChangeSubtitleSize={(size) => updatePlaybackPreference('subtitleSize', size)}
                 onStartDownload={handleStartDownload}
                 onNextEpisode={
-                  activeSession.req.type === 'tv' ? handleNextEpisode : undefined
+                  activeSession.req.type === 'tv' && !activeSession.req.isLive
+                    ? handleNextEpisode
+                    : undefined
+                }
+                onPrevChannel={
+                  activeSession.req.isLive &&
+                  activeSession.liveChannels &&
+                  activeSession.liveChannels.length > 1
+                    ? handlePrevChannel
+                    : undefined
+                }
+                onNextChannel={
+                  activeSession.req.isLive &&
+                  activeSession.liveChannels &&
+                  activeSession.liveChannels.length > 1
+                    ? handleNextChannel
+                    : undefined
                 }
               />
             </Suspense>

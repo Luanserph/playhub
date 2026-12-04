@@ -99,6 +99,59 @@ fn stop_server_for_update(state: tauri::State<'_, ServerChild>) {
     }
 }
 
+#[tauri::command]
+async fn fetch_m3u_playlist(url: String) -> Result<String, String> {
+    let cleaned = url.trim();
+    if !cleaned.starts_with("http://") && !cleaned.starts_with("https://") {
+        return Err("URL IPTV inválida (deve começar com http:// ou https://).".to_string());
+    }
+
+    let client = reqwest::Client::builder()
+        .danger_accept_invalid_certs(true)
+        .redirect(reqwest::redirect::Policy::limited(10))
+        .timeout(std::time::Duration::from_secs(45))
+        .user_agent("IPTVSmartersPro")
+        .build()
+        .map_err(|e| format!("Falha ao inicializar cliente HTTP nativo: {e}"))?;
+
+    let response = client
+        .get(cleaned)
+        .header(reqwest::header::ACCEPT, "*/*")
+        .send()
+        .await
+        .map_err(|e| {
+            if e.is_timeout() {
+                format!("Tempo esgotado (45s) ao aguardar resposta do servidor IPTV: {e}")
+            } else if e.is_connect() {
+                format!("Não foi possível conectar ao servidor IPTV (DNS, porta bloqueada ou SSL): {e}")
+            } else if e.is_redirect() {
+                format!("Erro de redirecionamento HTTP no servidor IPTV: {e}")
+            } else {
+                format!("Falha de rede ao baixar lista IPTV: {e}")
+            }
+        })?;
+
+    let status = response.status();
+    if !status.is_success() {
+        let reason = status.canonical_reason().unwrap_or("Erro HTTP");
+        return Err(format!(
+            "Servidor IPTV respondeu HTTP {} ({reason}). Verifique usuário, senha ou expiração da lista.",
+            status.as_u16()
+        ));
+    }
+
+    response
+        .text()
+        .await
+        .map_err(|e| {
+            if e.is_timeout() {
+                format!("Tempo esgotado durante o download do corpo da lista IPTV: {e}")
+            } else {
+                format!("Falha ao ler conteúdo retornado pelo servidor IPTV: {e}")
+            }
+        })
+}
+
 #[cfg(desktop)]
 fn is_allowed_desktop_navigation(url: &tauri::Url) -> bool {
     match url.scheme() {
@@ -128,12 +181,14 @@ pub fn run() {
         .manage(ServerChild(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             stop_server_for_update,
+            fetch_m3u_playlist,
             torrent_stream::start_torrent_stream,
             torrent_stream::stop_torrent_stream,
         ]);
 
     #[cfg(not(desktop))]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        fetch_m3u_playlist,
         torrent_stream::start_torrent_stream,
         torrent_stream::stop_torrent_stream,
     ]);

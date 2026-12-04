@@ -14,6 +14,7 @@ import {
   Loader2,
   Moon,
   Plus,
+  Radio,
   RefreshCw,
   Sun,
   Trash2,
@@ -40,6 +41,7 @@ import {
   type TvModePreference,
   type UserPreferences,
 } from '../services/storage';
+import { normalizeXtreamM3uUrl, syncIptvAndEpg } from '../services/iptvService';
 import {
   getLanServerUrl,
   isAndroid,
@@ -178,6 +180,69 @@ export function SettingsModal({
   const [loadingDirectory, setLoadingDirectory] = useState(false);
 
   const [backupFeedback, setBackupFeedback] = useState<string | null>(null);
+
+  const [syncingIptv, setSyncingIptv] = useState(false);
+  const [iptvHlsNotice, setIptvHlsNotice] = useState<string | null>(null);
+  const [iptvFeedback, setIptvFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  const handleSyncIptvNow = async () => {
+    if (syncingIptv) return;
+    if (!preferences.sources.iptvM3uUrl.trim()) {
+      setIptvFeedback({
+        type: 'error',
+        message: 'Cole primeiro o link M3U8 (type=m3u_plus&output=hls) antes de sincronizar.',
+      });
+      return;
+    }
+    const normalized = normalizeXtreamM3uUrl(preferences.sources.iptvM3uUrl);
+    if (normalized.convertedToHls) {
+      onChangeSource('iptvM3uUrl', normalized.url);
+      setIptvHlsNotice(
+        'Link Xtream convertido automaticamente para HLS (&output=hls) para compatibilidade com o player interno.'
+      );
+    } else {
+      setIptvHlsNotice(null);
+    }
+
+    setSyncingIptv(true);
+    setIptvFeedback(null);
+    try {
+      const result = await syncIptvAndEpg(
+        normalized.url,
+        preferences.sources.iptvEpgUrl,
+        true
+      );
+      if (result.playlist.ok) {
+        const counts = `${result.playlist.liveCount.toLocaleString('pt-BR')} canais · ${result.playlist.movieCount.toLocaleString('pt-BR')} filmes · ${result.playlist.seriesCount.toLocaleString('pt-BR')} séries`;
+        let epgNote = '';
+        if (!result.epg.skipped) {
+          epgNote = result.epg.ok
+            ? ` · EPG: ${result.epg.channelCount.toLocaleString('pt-BR')} canais no guia`
+            : ` · EPG falhou (${result.epg.error})`;
+        }
+        setIptvFeedback({
+          type: 'success',
+          message: `Sincronizado: ${counts}${epgNote}.`,
+        });
+      } else {
+        setIptvFeedback({
+          type: 'error',
+          message: result.playlist.error || 'Não foi possível sincronizar a lista M3U8.',
+        });
+      }
+    } catch (err) {
+      setIptvFeedback({
+        type: 'error',
+        message:
+          err instanceof Error ? err.message : 'Erro ao sincronizar lista M3U8 e EPG.',
+      });
+    } finally {
+      setSyncingIptv(false);
+    }
+  };
 
   const runningInTauri = isTauriRuntime();
   const runningOnAndroid = isAndroid();
@@ -1256,6 +1321,108 @@ export function SettingsModal({
                         </button>
                       </div>
                     ))
+                  )}
+                </div>
+              </section>
+
+              {/* Seção: TV ao Vivo & IPTV (M3U8 / Xtream + EPG XMLTV) */}
+              <section>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--ph-text-muted)]">
+                    <Radio className="h-3.5 w-3.5 text-red-400" />
+                    <span>TV ao Vivo &amp; IPTV (M3U8 / Xtream)</span>
+                  </h3>
+                </div>
+                <p className="mt-1 text-xs text-[var(--ph-text-muted)]">
+                  Suporta listas unificadas Xtream Codes (<span className="font-mono">type=m3u_plus&amp;output=hls</span>) classificadas automaticamente em canais, filmes e séries + guia de programação EPG (<span className="font-mono">xmltv.php</span>). Armazenado localmente no IndexedDB.
+                </p>
+
+                <div className="mt-3 space-y-2.5 rounded-2xl border border-[var(--ph-border)] bg-[var(--ph-surface-2)] p-4">
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium text-[var(--ph-text)]">
+                      Link M3U8 (<span className="font-mono">output=hls</span>)
+                    </label>
+                    <input
+                      type="url"
+                      value={preferences.sources.iptvM3uUrl}
+                      onChange={(e) => {
+                        onChangeSource('iptvM3uUrl', e.target.value);
+                        if (iptvFeedback) setIptvFeedback(null);
+                        if (iptvHlsNotice) setIptvHlsNotice(null);
+                      }}
+                      onBlur={(e) => {
+                        const normalized = normalizeXtreamM3uUrl(e.target.value);
+                        if (normalized.convertedToHls) {
+                          onChangeSource('iptvM3uUrl', normalized.url);
+                          setIptvHlsNotice(
+                            'Link Xtream convertido automaticamente para HLS (&output=hls) para compatibilidade com o player interno.'
+                          );
+                        }
+                      }}
+                      placeholder="http://servidor:porta/get.php?username=...&password=...&type=m3u_plus&output=hls"
+                      className="h-9 w-full rounded-xl border border-[var(--ph-border)] bg-[var(--ph-surface)] px-3 font-mono text-xs text-[var(--ph-text)] placeholder-[var(--ph-text-muted)] outline-none focus:border-[var(--ph-border-strong)]"
+                    />
+                    {iptvHlsNotice && (
+                      <p className="text-[11px] text-sky-300/90">{iptvHlsNotice}</p>
+                    )}
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium text-[var(--ph-text)]">
+                      Link EPG (<span className="font-mono">xmltv.php</span> · opcional)
+                    </label>
+                    <input
+                      type="url"
+                      value={preferences.sources.iptvEpgUrl}
+                      onChange={(e) => {
+                        onChangeSource('iptvEpgUrl', e.target.value);
+                        if (iptvFeedback) setIptvFeedback(null);
+                      }}
+                      placeholder="http://servidor:porta/xmltv.php?username=...&password=..."
+                      className="h-9 w-full rounded-xl border border-[var(--ph-border)] bg-[var(--ph-surface)] px-3 font-mono text-xs text-[var(--ph-text)] placeholder-[var(--ph-text-muted)] outline-none focus:border-[var(--ph-border-strong)]"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={syncingIptv || !preferences.sources.iptvM3uUrl.trim()}
+                      onClick={() => void handleSyncIptvNow()}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--ph-btn-primary-bg)] px-3.5 text-xs font-semibold text-[var(--ph-btn-primary-fg)] transition-colors hover:bg-[var(--ph-btn-primary-hover)] disabled:opacity-60"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${syncingIptv ? 'animate-spin' : ''}`}
+                      />
+                      <span>
+                        {syncingIptv ? 'Sincronizando...' : 'Sincronizar Lista & EPG'}
+                      </span>
+                    </button>
+
+                    {(preferences.sources.iptvM3uUrl || preferences.sources.iptvEpgUrl) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onChangeSource('iptvM3uUrl', '');
+                          onChangeSource('iptvEpgUrl', '');
+                          setIptvFeedback(null);
+                        }}
+                        className="inline-flex h-9 items-center rounded-xl border border-[var(--ph-border)] bg-[var(--ph-surface)] px-3 text-xs font-medium text-[var(--ph-text-muted)] transition-colors hover:bg-[var(--ph-hover)] hover:text-[var(--ph-text)]"
+                      >
+                        Limpar
+                      </button>
+                    )}
+                  </div>
+
+                  {iptvFeedback && (
+                    <p
+                      className={`text-[11px] ${
+                        iptvFeedback.type === 'success'
+                          ? 'text-emerald-300'
+                          : 'text-amber-300'
+                      }`}
+                    >
+                      {iptvFeedback.message}
+                    </p>
                   )}
                 </div>
               </section>

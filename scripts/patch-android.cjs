@@ -19,15 +19,17 @@ function patchAndroidManifest() {
 
   let xml = fs.readFileSync(MANIFEST_PATH, 'utf8');
 
-  // 1. Habilitar HTTP local (127.0.0.1 / LAN) com usesCleartextTraffic="true"
-  if (/android:usesCleartextTraffic\s*=\s*"[^"]*"/.test(xml)) {
-    xml = xml.replace(
-      /android:usesCleartextTraffic\s*=\s*"[^"]*"/g,
-      'android:usesCleartextTraffic="true"',
-    );
-  } else {
-    xml = xml.replace(/<application\b/, '<application\n        android:usesCleartextTraffic="true"');
-  }
+  // 1. Habilitar HTTP Cleartext (streams/listas IPTV http://, LAN e 127.0.0.1) na tag <application>
+  xml = xml.replace(/<application\b([\s\S]*?)>/, (_match, attrs) => {
+    if (/android:usesCleartextTraffic\s*=\s*"[^"]*"/.test(attrs)) {
+      return (
+        '<application' +
+        attrs.replace(/android:usesCleartextTraffic\s*=\s*"[^"]*"/g, 'android:usesCleartextTraffic="true"') +
+        '>'
+      );
+    }
+    return `<application\n        android:usesCleartextTraffic="true"${attrs}>`;
+  });
 
   // 1b. Forçar aceleração de hardware na <application> (corrige tela branca em vídeo no Fire OS 7)
   xml = xml.replace(/<application\b([\s\S]*?)>/, (_match, attrs) => {

@@ -7,6 +7,7 @@ import {
   Film,
   HelpCircle,
   Home,
+  Radio,
   Search,
   Settings,
   ShieldCheck,
@@ -25,6 +26,7 @@ import { PlayHubLogo } from './PlayHubLogo';
 
 export type NavTab =
   | 'home'
+  | 'live'
   | 'movie'
   | 'tv'
   | 'anime'
@@ -56,10 +58,19 @@ const NAV_ITEMS: {
   mobileLabel: string;
   icon: typeof Home;
   badge?: string;
-  accent?: 'anime' | 'kids';
+  accent?: 'anime' | 'kids' | 'live';
   showInCollapsed?: boolean;
 }[] = [
   { id: 'home', label: 'Início', mobileLabel: 'Início', icon: Home, showInCollapsed: true },
+  {
+    id: 'live',
+    label: 'TV ao Vivo',
+    mobileLabel: 'TV',
+    icon: Radio,
+    badge: 'LIVE',
+    accent: 'live',
+    showInCollapsed: true,
+  },
   { id: 'movie', label: 'Filmes', mobileLabel: 'Filmes', icon: Film, showInCollapsed: true },
   { id: 'tv', label: 'Séries', mobileLabel: 'Séries', icon: Tv, showInCollapsed: true },
   {
@@ -230,6 +241,13 @@ export function Navigation({
         icon: Home,
         isActive: activeTab === 'home',
         onClick: () => onSelectTab('home'),
+      },
+      {
+        id: 'live',
+        label: 'TV ao Vivo',
+        icon: Radio,
+        isActive: activeTab === 'live',
+        onClick: () => onSelectTab('live'),
       },
       {
         id: 'search',
@@ -466,11 +484,13 @@ export function Navigation({
                       className={`h-[18px] w-[18px] shrink-0 transition-colors duration-200 ${
                         isActive
                           ? 'text-[#09090b]'
-                          : item.accent === 'anime'
-                            ? 'text-fuchsia-400'
-                            : item.accent === 'kids'
-                              ? 'text-sky-400'
-                              : 'text-zinc-400'
+                          : item.accent === 'live'
+                            ? 'text-red-400'
+                            : item.accent === 'anime'
+                              ? 'text-fuchsia-400'
+                              : item.accent === 'kids'
+                                ? 'text-sky-400'
+                                : 'text-zinc-400'
                       }`}
                       strokeWidth={isActive ? 2.2 : 1.75}
                     />
@@ -490,9 +510,11 @@ export function Navigation({
                       className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold tracking-wide ${
                         isActive
                           ? 'bg-zinc-950/10 text-zinc-900'
-                          : item.accent === 'anime'
-                            ? 'bg-fuchsia-500/15 text-fuchsia-300 ring-1 ring-fuchsia-400/25'
-                            : 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-400/25'
+                          : item.accent === 'live'
+                            ? 'bg-red-500/20 text-red-300 ring-1 ring-red-400/35'
+                            : item.accent === 'anime'
+                              ? 'bg-fuchsia-500/15 text-fuchsia-300 ring-1 ring-fuchsia-400/25'
+                              : 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-400/25'
                       }`}
                     >
                       {item.badge}

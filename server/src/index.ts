@@ -1,3 +1,6 @@
+import http from 'node:http';
+import https from 'node:https';
+import zlib from 'node:zlib';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { getAddonDirectory, syncAddonLists } from './services/addonLists';
@@ -78,6 +81,101 @@ interface SubtitleQuery {
   iso2?: string;
   openSubCodes?: string;
   offset?: string;
+}
+
+const IPTV_HTTPS_AGENT = new https.Agent({ rejectUnauthorized: false });
+const IPTV_MAX_REDIRECTS = 10;
+const IPTV_TIMEOUT_MS = 45_000;
+
+function fetchIptvPlaylistText(targetUrl: string, redirectsLeft = IPTV_MAX_REDIRECTS): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let parsed: URL;
+    try {
+      parsed = new URL(targetUrl);
+    } catch {
+      reject(new Error('URL IPTV inválida.'));
+      return;
+    }
+
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      reject(new Error('Protocolo não suportado. Use http:// ou https://.'));
+      return;
+    }
+
+    const isHttps = parsed.protocol === 'https:';
+    const transport = isHttps ? https : http;
+
+    const req = transport.request(
+      parsed,
+      {
+        method: 'GET',
+        timeout: IPTV_TIMEOUT_MS,
+        ...(isHttps ? { agent: IPTV_HTTPS_AGENT } : {}),
+        headers: {
+          'User-Agent': 'IPTVSmartersPro',
+          Accept: '*/*',
+          'Accept-Encoding': 'gzip, deflate',
+        },
+      },
+      (res) => {
+        const statusCode = res.statusCode ?? 0;
+
+        if (
+          statusCode >= 300 &&
+          statusCode < 400 &&
+          res.headers.location &&
+          redirectsLeft > 0
+        ) {
+          res.resume();
+          try {
+            const nextUrl = new URL(res.headers.location, parsed).toString();
+            void fetchIptvPlaylistText(nextUrl, redirectsLeft - 1).then(resolve, reject);
+          } catch {
+            reject(new Error('Redirecionamento inválido do servidor IPTV.'));
+          }
+          return;
+        }
+
+        if (statusCode < 200 || statusCode >= 300) {
+          res.resume();
+          reject(
+            new Error(
+              `Servidor IPTV respondeu HTTP ${statusCode} (${res.statusMessage || 'Erro HTTP'}). Verifique usuário, senha ou expiração da lista.`
+            )
+          );
+          return;
+        }
+
+        const encoding = String(res.headers['content-encoding'] || '').toLowerCase();
+        let stream: NodeJS.ReadableStream = res;
+        if (encoding.includes('gzip')) {
+          stream = res.pipe(zlib.createGunzip());
+        } else if (encoding.includes('deflate')) {
+          stream = res.pipe(zlib.createInflate());
+        }
+
+        const chunks: Buffer[] = [];
+        stream.on('data', (chunk: Buffer | string) => {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        });
+        stream.on('end', () => {
+          resolve(Buffer.concat(chunks).toString('utf8'));
+        });
+        stream.on('error', (err) => {
+          reject(new Error(`Falha ao ler resposta do servidor IPTV: ${err.message}`));
+        });
+      }
+    );
+
+    req.on('timeout', () => {
+      req.destroy(new Error('Tempo esgotado (45s) ao aguardar resposta do servidor IPTV.'));
+    });
+    req.on('error', (err) => {
+      reject(new Error(`Falha ao conectar ao servidor IPTV: ${err.message}`));
+    });
+
+    req.end();
+  });
 }
 
 function parseMediaType(raw?: string): StreamMediaType | null {
@@ -201,6 +299,24 @@ async function start() {
   // 1f. Proxy server-side de imagens do TMDB (com validação de tamanho + cache LRU de 300 itens)
   app.get<{ Params: { '*': string } }>('/api/tmdb-image/*', async (request, reply) => {
     return handleTmdbImageProxy(request.params['*'] || '', request, reply);
+  });
+
+  // 1g. Proxy server-side para listas IPTV (M3U8 / XMLTV) sem CORS ou Mixed Content
+  app.post<{ Body: { url?: string } }>('/api/iptv/fetch', async (request, reply) => {
+    const rawUrl = typeof request.body?.url === 'string' ? request.body.url.trim() : '';
+    if (!/^https?:\/\//i.test(rawUrl)) {
+      return reply.status(400).send({
+        error: 'URL IPTV inválida. Informe uma URL começando com http:// ou https://.',
+      });
+    }
+
+    try {
+      const text = await fetchIptvPlaylistText(rawUrl);
+      return reply.type('text/plain; charset=utf-8').send(text);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Falha ao baixar lista IPTV.';
+      return reply.status(502).send({ error: message });
+    }
   });
 
   // 2. Resolução unificada de Streams (HTTP + Torrent P2P) + Legenda PT-BR automática

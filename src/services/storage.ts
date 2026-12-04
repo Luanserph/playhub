@@ -55,6 +55,8 @@ export interface SourcePreferences {
   enableBuiltInProviders: boolean;
   torznabUrl: string;
   torznabApiKey: string;
+  iptvM3uUrl: string;
+  iptvEpgUrl: string;
 }
 
 export interface UserPreferences {
@@ -123,6 +125,8 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
     enableBuiltInProviders: true,
     torznabUrl: '',
     torznabApiKey: '',
+    iptvM3uUrl: '',
+    iptvEpgUrl: '',
   },
   downloadDir: '',
   ambientShowcaseEnabled: true,
@@ -413,6 +417,14 @@ function normalizePreferences(
         typeof saved?.sources?.torznabApiKey === 'string'
           ? saved.sources.torznabApiKey
           : (torznabFallback?.apiKey ?? ''),
+      iptvM3uUrl:
+        typeof saved?.sources?.iptvM3uUrl === 'string'
+          ? saved.sources.iptvM3uUrl
+          : '',
+      iptvEpgUrl:
+        typeof saved?.sources?.iptvEpgUrl === 'string'
+          ? saved.sources.iptvEpgUrl
+          : '',
     },
     downloadDir: typeof saved?.downloadDir === 'string' ? saved.downloadDir : '',
     ambientShowcaseEnabled: saved?.ambientShowcaseEnabled ?? true,

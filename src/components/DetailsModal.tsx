@@ -12,11 +12,16 @@ import {
   Film,
   Loader2,
   Play,
+  Radio,
   Star,
   Tv,
   User,
   X,
 } from 'lucide-react';
+import {
+  findVodMatchesForMedia,
+  type IptvEntry,
+} from '../services/iptvService';
 import {
   resolvePlayback,
   type DownloadItem,
@@ -191,6 +196,7 @@ function DetailsFullView({
   const [pickerLoading, setPickerLoading] = useState(false);
   const [pickerError, setPickerError] = useState<string | null>(null);
   const [startingDownloadId, setStartingDownloadId] = useState<string | null>(null);
+  const [vodMatches, setVodMatches] = useState<IptvEntry[]>([]);
 
   // Carrega detalhes completos do título
   useEffect(() => {
@@ -263,6 +269,53 @@ function DetailsFullView({
   }, [backdrops.length, trailerOpen]);
 
   const title = details?.title || details?.name || item.title || item.name || 'Sem título';
+
+  // Busca correspondências na lista IPTV M3U8 armazenada no IndexedDB
+  useEffect(() => {
+    let active = true;
+    const rawOriginalTitle =
+      (details as (MediaDetails & { original_title?: string; original_name?: string }) | null)
+        ?.original_title ||
+      (details as (MediaDetails & { original_title?: string; original_name?: string }) | null)
+        ?.original_name;
+
+    void findVodMatchesForMedia({
+      title,
+      originalTitle: rawOriginalTitle,
+      type: item.media_type,
+      season: item.media_type === 'tv' ? season : undefined,
+      m3uUrl: sourcePreferences?.iptvM3uUrl,
+    })
+      .then((matches) => {
+        if (active) setVodMatches(matches);
+      })
+      .catch(() => {
+        if (active) setVodMatches([]);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [title, details, item.media_type, season, sourcePreferences?.iptvM3uUrl]);
+
+  const vodByEpisodeMap = useMemo(() => {
+    const map = new Map<number, IptvEntry>();
+    if (item.media_type !== 'tv') return map;
+    for (const entry of vodMatches) {
+      if (entry.season === season && typeof entry.episode === 'number' && !map.has(entry.episode)) {
+        map.set(entry.episode, entry);
+      }
+    }
+    return map;
+  }, [item.media_type, vodMatches, season]);
+
+  const primaryVodMatch = useMemo(() => {
+    if (vodMatches.length === 0) return null;
+    if (item.media_type === 'tv') {
+      return vodByEpisodeMap.get(1) ?? vodMatches[0] ?? null;
+    }
+    return vodMatches[0] ?? null;
+  }, [item.media_type, vodMatches, vodByEpisodeMap]);
   const year = (
     details?.release_date ||
     details?.first_air_date ||
@@ -380,6 +433,32 @@ function DetailsFullView({
         ? {
             season: overrideSeason ?? season,
             episode: overrideEpisode ?? 1,
+            stillPath: stillPath ?? null,
+          }
+        : {}),
+    });
+  };
+
+  const handleWatchVod = (
+    entry: IptvEntry,
+    overrideSeason?: number,
+    overrideEpisode?: number,
+    stillPath?: string | null
+  ) => {
+    onPlay(item, {
+      tmdbId: item.id,
+      imdbId: imdbId || `iptv-vod-${entry.id}`,
+      type: item.media_type,
+      title,
+      directStreamUrl: entry.url,
+      directStreamName: entry.name,
+      directStreamGroup: entry.group || 'IPTV On Demand',
+      directStreamLogo: entry.logo,
+      isLive: false,
+      ...(item.media_type === 'tv'
+        ? {
+            season: overrideSeason ?? entry.season ?? season,
+            episode: overrideEpisode ?? entry.episode ?? 1,
             stillPath: stillPath ?? null,
           }
         : {}),
@@ -582,6 +661,22 @@ function DetailsFullView({
                   </span>
                 </button>
 
+                {primaryVodMatch && (
+                  <button
+                    type="button"
+                    onClick={() => handleWatchVod(primaryVodMatch)}
+                    title={`Reproduzir direto via IPTV: ${primaryVodMatch.name}`}
+                    className="inline-flex h-11 items-center gap-2 rounded-xl border border-emerald-400/35 bg-emerald-500/20 px-4 text-sm font-semibold text-emerald-100 backdrop-blur-md transition-colors hover:bg-emerald-500/30 active:scale-[0.98]"
+                  >
+                    <Radio className="h-4 w-4 text-emerald-300" />
+                    <span>
+                      {item.media_type === 'tv' && primaryVodMatch.episode
+                        ? `IPTV Direto · T${primaryVodMatch.season ?? season} E${primaryVodMatch.episode}`
+                        : 'Assistir via IPTV'}
+                    </span>
+                  </button>
+                )}
+
                 {item.media_type === 'movie' && onStartDownload && imdbId && (
                   <button
                     type="button"
@@ -668,6 +763,42 @@ function DetailsFullView({
                   {details?.overview || item.overview || 'Sinopse indisponível em português.'}
                 </p>
               </div>
+
+              {/* Fontes IPTV On Demand encontradas no índice M3U8 local */}
+              {item.media_type === 'movie' && vodMatches.length > 0 && (
+                <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.07] p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Radio className="h-4 w-4 text-emerald-400" />
+                      <h4 className="text-xs font-semibold uppercase tracking-[0.12em] text-emerald-200">
+                        IPTV On Demand (Reprodução Direta)
+                      </h4>
+                    </div>
+                    <span className="text-[11px] text-emerald-200/75 tabular-nums">
+                      {vodMatches.length}{' '}
+                      {vodMatches.length === 1 ? 'fonte direta' : 'fontes diretas'}
+                    </span>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {vodMatches.slice(0, 4).map((entry) => (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        onClick={() => handleWatchVod(entry)}
+                        className="inline-flex items-center gap-2 rounded-xl border border-emerald-400/25 bg-black/35 px-3 py-2 text-left text-xs font-medium text-white transition-colors hover:border-emerald-300/50 hover:bg-emerald-500/20"
+                      >
+                        <Play className="h-3.5 w-3.5 shrink-0 fill-emerald-300 text-emerald-300" />
+                        <span className="max-w-[260px] truncate">{entry.name}</span>
+                        {entry.group && (
+                          <span className="hidden rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-white/70 sm:inline">
+                            {entry.group}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Avaliação Pessoal */}
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--ph-border)] bg-[var(--ph-surface-2)] px-4 py-3">
@@ -843,28 +974,43 @@ function DetailsFullView({
                     </div>
                   ) : seasonDetails && seasonDetails.episodes.length > 0 ? (
                     <div className="space-y-3">
-                      {seasonDetails.episodes.map((ep) => (
-                        <EpisodeRowCard
-                          key={ep.id}
-                          episode={ep}
-                          disabled={!imdbId}
-                          downloadItem={findExistingDownload(ep.season_number, ep.episode_number)}
-                          onPlay={() =>
-                            handleWatch(ep.season_number, ep.episode_number, ep.still_path)
-                          }
-                          onDownload={
-                            onStartDownload && imdbId
-                              ? () =>
-                                  void openDownloadPicker({
-                                    season: ep.season_number,
-                                    episode: ep.episode_number,
-                                    label: `${title} · T${ep.season_number} E${String(ep.episode_number).padStart(2, '0')}`,
-                                    stillPath: ep.still_path,
-                                  })
-                              : undefined
-                          }
-                        />
-                      ))}
+                      {seasonDetails.episodes.map((ep) => {
+                        const matchedVod = vodByEpisodeMap.get(ep.episode_number);
+                        return (
+                          <EpisodeRowCard
+                            key={ep.id}
+                            episode={ep}
+                            disabled={!imdbId}
+                            downloadItem={findExistingDownload(ep.season_number, ep.episode_number)}
+                            vodEntry={matchedVod}
+                            onPlay={() =>
+                              handleWatch(ep.season_number, ep.episode_number, ep.still_path)
+                            }
+                            onPlayVod={
+                              matchedVod
+                                ? () =>
+                                    handleWatchVod(
+                                      matchedVod,
+                                      ep.season_number,
+                                      ep.episode_number,
+                                      ep.still_path
+                                    )
+                                : undefined
+                            }
+                            onDownload={
+                              onStartDownload && imdbId
+                                ? () =>
+                                    void openDownloadPicker({
+                                      season: ep.season_number,
+                                      episode: ep.episode_number,
+                                      label: `${title} · T${ep.season_number} E${String(ep.episode_number).padStart(2, '0')}`,
+                                      stillPath: ep.still_path,
+                                    })
+                                : undefined
+                            }
+                          />
+                        );
+                      })}
                     </div>
                   ) : (
                     <p className="py-8 text-center text-xs text-white/65">
@@ -1096,13 +1242,17 @@ function EpisodeRowCard({
   episode,
   disabled,
   downloadItem,
+  vodEntry,
   onPlay,
+  onPlayVod,
   onDownload,
 }: {
   episode: EpisodeInfo;
   disabled: boolean;
   downloadItem?: DownloadItem;
+  vodEntry?: IptvEntry;
   onPlay: () => void;
+  onPlayVod?: () => void;
   onDownload?: () => void;
 }) {
   const [stillFailed, setStillFailed] = useState(false);
@@ -1167,6 +1317,18 @@ function EpisodeRowCard({
           )}
         </div>
       </button>
+
+      {vodEntry && onPlayVod && (
+        <button
+          type="button"
+          onClick={onPlayVod}
+          title={`Assistir direto via IPTV: ${vodEntry.name}`}
+          className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-end rounded-xl border border-emerald-400/35 bg-emerald-500/20 px-3 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/30 sm:self-center"
+        >
+          <Radio className="h-3.5 w-3.5 text-emerald-300" />
+          <span>IPTV Direto</span>
+        </button>
+      )}
 
       {onDownload && (
         <button

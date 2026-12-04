@@ -13,12 +13,14 @@ import {
   Minimize,
   Pause,
   Play,
+  Radio,
   Ratio,
   RotateCcw,
   RotateCw,
   Server,
   Settings,
   Shield,
+  SkipBack,
   SkipForward,
   Subtitles,
   Upload,
@@ -99,6 +101,8 @@ interface VideoPlayerProps {
   onChangeSubtitleSize?: (size: SubtitleSize) => void;
   onStartDownload?: (payload: StartDownloadPayload) => Promise<void>;
   onNextEpisode?: () => void;
+  onPrevChannel?: () => void;
+  onNextChannel?: () => void;
 }
 
 interface AudioTrackItem {
@@ -180,6 +184,8 @@ export function VideoPlayer({
   onChangeSubtitleSize,
   onStartDownload,
   onNextEpisode,
+  onPrevChannel,
+  onNextChannel,
 }: VideoPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -217,16 +223,19 @@ export function VideoPlayer({
   const lastEmbedMsgAtRef = useRef<number>(0);
 
   const isOfflinePlayback = Boolean(request.offlineDownloadId);
+  const isDirectStream = Boolean(request.directStreamUrl);
+  const isLiveStream = Boolean(request.isLive);
   const isAndroidStandalone = isAndroid() && !hasBackendServer();
   const isWebStandalone = !isTauriRuntime() && !hasBackendServer();
   const runningOnIos = isIOS();
-  const initialMode: PlayerMode = isOfflinePlayback
-    ? 'native'
-    : isAndroidStandalone || isWebStandalone
-      ? 'embed'
-      : preferences.defaultPlayerMode === 'native'
-        ? 'native'
-        : 'embed';
+  const initialMode: PlayerMode =
+    isOfflinePlayback || isDirectStream
+      ? 'native'
+      : isAndroidStandalone || isWebStandalone
+        ? 'embed'
+        : preferences.defaultPlayerMode === 'native'
+          ? 'native'
+          : 'embed';
 
   const [phase, setPhase] = useState<
     'resolving' | 'empty' | 'loading-stream' | 'ready' | 'error'
@@ -683,6 +692,7 @@ export function VideoPlayer({
 
   // Persiste progresso real no watchHistory (Player Nativo, Transcode FFmpeg e Modo Embed)
   const flushProgress = useCallback(() => {
+    if (isLiveStream) return;
     if (playerMode === 'embed') {
       const embedPos = embedElapsedRef.current;
       const embedDur = embedDurationRef.current;
@@ -703,7 +713,7 @@ export function VideoPlayer({
     if (totalDur <= 0 || realPos <= 0) return;
     const pct = Math.max(1, Math.min(100, Math.round((realPos / totalDur) * 100)));
     onSaveProgress(item, request, pct, realPos, totalDur);
-  }, [playerMode, item, request, onSaveProgress, realDuration, isTranscoded, seekOffset]);
+  }, [isLiveStream, playerMode, item, request, onSaveProgress, realDuration, isTranscoded, seekOffset]);
 
   const flushProgressRef = useRef(flushProgress);
   useEffect(() => {
@@ -892,6 +902,45 @@ export function VideoPlayer({
       return;
     }
 
+    if (request.directStreamUrl) {
+      const directUrl = request.directStreamUrl.trim();
+      const isHls = /\.m3u8(\?|$)/i.test(directUrl);
+      const isMp4 = /\.(mp4|m4v)(\?|$)/i.test(directUrl);
+      const isWebm = /\.webm(\?|$)/i.test(directUrl);
+      const proxyUrl = hasBackendServer()
+        ? `${getApiBaseUrl() || API_BASE_URL}/api/proxy?url=${encodeURIComponent(directUrl)}`
+        : directUrl;
+      const directStream: ResolvedStream = {
+        id: `iptv-${request.imdbId || Date.now()}`,
+        url: directUrl,
+        proxyUrl,
+        sourceType: 'http',
+        name: request.directStreamName || request.title,
+        title: request.title,
+        releaseTitle: request.directStreamGroup || (request.isLive ? 'TV ao Vivo' : 'IPTV On Demand'),
+        score: 100,
+        quality: '1080p',
+        containerTag: isMp4 ? 'MP4' : isWebm ? 'WEBM' : undefined,
+        isBrowserFriendly: isHls || isMp4 || isWebm,
+        isPtBr: true,
+        isHls,
+      };
+      setStreams([directStream]);
+      setActiveStreamIndex(0);
+      setUseProxy(false);
+      setForceTranscode(false);
+      setPlayerMode('native');
+      setSubtitle({ status: 'none', language: 'pt-BR', url: null });
+      setSubtitleOptions([]);
+      setActiveSubtitleId(null);
+      setEmptyReason(null);
+      setStatusMessage(
+        request.isLive ? 'Sintonizando canal ao vivo...' : 'Carregando stream IPTV...'
+      );
+      setPhase('loading-stream');
+      return;
+    }
+
     const controller = new AbortController();
     let active = true;
 
@@ -1000,6 +1049,10 @@ export function VideoPlayer({
     request.offlineDownloadId,
     request.offlineHasSubtitle,
     request.offlineFileName,
+    request.directStreamUrl,
+    request.directStreamName,
+    request.directStreamGroup,
+    request.isLive,
     request.title,
     addons,
     sourcePreferences.enableBuiltInProviders,
@@ -1184,13 +1237,17 @@ export function VideoPlayer({
       );
     };
 
-    // Timeout de 6s apenas para streams HTTP remotos; torrents P2P (backend ou Rust nativo) aguardam peers
+    // Timeout de 6s para HTTP normal e 12s para streams IPTV/Live; torrents P2P aguardam peers
     if (!isTorrent && !isNativeRustTorrent) {
       startupTimerRef.current = window.setTimeout(() => {
         if (!started && !cancelled) {
-          handleStreamFailure('Tempo esgotado ao conectar nesta fonte HTTP.');
+          handleStreamFailure(
+            isDirectStream
+              ? 'Tempo esgotado ao conectar neste canal/stream IPTV. Tente abrir no VLC ou trocar de canal.'
+              : 'Tempo esgotado ao conectar nesta fonte HTTP.'
+          );
         }
-      }, STARTUP_TIMEOUT_MS);
+      }, isDirectStream ? 12000 : STARTUP_TIMEOUT_MS);
     }
 
     const markStarted = () => {
@@ -1228,6 +1285,7 @@ export function VideoPlayer({
     };
     const onTimeUpdate = () => setCurrentTime(video.currentTime);
     const onLoadedMetadata = () => {
+      if (isLiveStream) return;
       if (Number.isFinite(video.duration) && video.duration > 0) {
         setDuration(video.duration);
       }
@@ -1290,9 +1348,11 @@ export function VideoPlayer({
 
       if (mediaErr?.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) {
         handleStreamFailure(
-          activeStream.containerTag === 'MKV' || !activeStream.isBrowserFriendly
-            ? 'Formato/codec não suportado pelo navegador (MKV/HEVC ou áudio AC3/DTS). Tente uma fonte MP4.'
-            : 'Fonte rejeitada pelo navegador ou timeout do servidor (504).',
+          isDirectStream
+            ? 'Este stream IPTV (.ts / codec nativo) não é suportado diretamente pelo WebView. Clique em "Abrir no VLC" para assistir sem travar.'
+            : activeStream.containerTag === 'MKV' || !activeStream.isBrowserFriendly
+              ? 'Formato/codec não suportado pelo navegador (MKV/HEVC ou áudio AC3/DTS). Tente uma fonte MP4.'
+              : 'Fonte rejeitada pelo navegador ou timeout do servidor (504).',
           'MEDIA_ERR_SRC_NOT_SUPPORTED'
         );
       } else if (mediaErr?.code === MediaError.MEDIA_ERR_DECODE) {
@@ -1385,7 +1445,12 @@ export function VideoPlayer({
         if (data.fatal) {
           hls.destroy();
           hlsRef.current = null;
-          handleStreamFailure();
+          handleStreamFailure(
+            isDirectStream
+              ? 'Falha ao carregar o stream HLS (.m3u8) deste canal. Tente abrir no VLC ou trocar de canal.'
+              : undefined,
+            `HLS_${data.type}`
+          );
         }
       });
     } else {
@@ -2062,11 +2127,21 @@ export function VideoPlayer({
         e.preventDefault();
         togglePlay();
         scheduleControlsHide();
-      } else if (e.key === 'ArrowRight') {
+      } else if ((e.key === 'ChannelUp' || e.key === 'PageUp') && isLiveStream && onNextChannel) {
+        e.preventDefault();
+        onNextChannel();
+      } else if (
+        (e.key === 'ChannelDown' || e.key === 'PageDown') &&
+        isLiveStream &&
+        onPrevChannel
+      ) {
+        e.preventDefault();
+        onPrevChannel();
+      } else if (e.key === 'ArrowRight' && !isLiveStream) {
         e.preventDefault();
         seekBy(10);
         scheduleControlsHide();
-      } else if (e.key === 'ArrowLeft') {
+      } else if (e.key === 'ArrowLeft' && !isLiveStream) {
         e.preventDefault();
         seekBy(-10);
         scheduleControlsHide();
@@ -2109,6 +2184,9 @@ export function VideoPlayer({
     adjustSubtitleOffset,
     showOsd,
     scheduleControlsHide,
+    isLiveStream,
+    onNextChannel,
+    onPrevChannel,
   ]);
 
   // Auto-foco no botão Play da barra TV (ou no palco do vídeo) em ambiente TV para dar Play com OK de imediato
@@ -2884,7 +2962,45 @@ export function VideoPlayer({
                 </p>
               )}
               <div className="mt-6 flex flex-col gap-2.5">
-                {streams.length > 0 && (
+                {isDirectStream && externalStreamUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void openExternalVideoUrl(externalStreamUrl, request.title, 0);
+                    }}
+                    className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-white px-5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-zinc-200"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                    <span>Abrir no VLC / Player Externo</span>
+                  </button>
+                )}
+
+                {isLiveStream && (onPrevChannel || onNextChannel) && (
+                  <div className="grid grid-cols-2 gap-2">
+                    {onPrevChannel && (
+                      <button
+                        type="button"
+                        onClick={onPrevChannel}
+                        className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] bg-[#18181B] px-3 text-xs font-medium text-[#FAFAFA] transition-colors hover:bg-white/[0.08]"
+                      >
+                        <SkipBack className="h-3.5 w-3.5" />
+                        <span>Canal Anterior</span>
+                      </button>
+                    )}
+                    {onNextChannel && (
+                      <button
+                        type="button"
+                        onClick={onNextChannel}
+                        className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] bg-[#18181B] px-3 text-xs font-medium text-[#FAFAFA] transition-colors hover:bg-white/[0.08]"
+                      >
+                        <span>Próximo Canal</span>
+                        <SkipForward className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {!isDirectStream && streams.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setActivePopover('sources')}
@@ -2895,7 +3011,7 @@ export function VideoPlayer({
                   </button>
                 )}
 
-                {streams.length > 1 && (
+                {!isDirectStream && streams.length > 1 && (
                   <button
                     type="button"
                     onClick={handleTryNextMp4Source}
@@ -2905,20 +3021,24 @@ export function VideoPlayer({
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => handleSwitchMode('embed')}
-                  className="h-10 w-full rounded-xl border border-white/[0.08] bg-[#18181B] px-5 text-sm font-medium text-[#FAFAFA] transition-colors hover:bg-white/[0.08]"
-                >
-                  Abrir no Embed (imdb.su)
-                </button>
+                {!isDirectStream && (
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchMode('embed')}
+                    className="h-10 w-full rounded-xl border border-white/[0.08] bg-[#18181B] px-5 text-sm font-medium text-[#FAFAFA] transition-colors hover:bg-white/[0.08]"
+                  >
+                    Abrir no Embed (imdb.su)
+                  </button>
+                )}
 
                 <div className="flex items-center justify-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
-                      setPhase('resolving');
-                      setStatusMessage('Buscando melhor fonte...');
+                      setPhase(isDirectStream ? 'loading-stream' : 'resolving');
+                      setStatusMessage(
+                        isLiveStream ? 'Reconectando canal...' : 'Buscando melhor fonte...'
+                      );
                       setErrorMessage(null);
                       setUseProxy(false);
                       setForceTranscode(false);
@@ -2926,7 +3046,7 @@ export function VideoPlayer({
                     }}
                     className="h-9 flex-1 rounded-xl border border-white/[0.08] bg-transparent px-4 text-xs font-medium text-[#A1A1AA] transition-colors hover:bg-white/[0.06] hover:text-[#FAFAFA]"
                   >
-                    Recarregar fontes
+                    {isDirectStream ? 'Tentar novamente' : 'Recarregar fontes'}
                   </button>
                   <button
                     type="button"
@@ -2986,7 +3106,13 @@ export function VideoPlayer({
                     <h1 className="truncate text-sm font-semibold tracking-tight text-white sm:text-base">
                       {request.title}
                     </h1>
-                    {request.type === 'tv' && (
+                    {isLiveStream && (
+                      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-red-400/35 bg-red-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-200">
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-400" />
+                        <span>AO VIVO</span>
+                      </span>
+                    )}
+                    {!isLiveStream && request.type === 'tv' && (
                       <span className="shrink-0 rounded-md border border-white/10 bg-white/10 px-2 py-0.5 text-[11px] font-medium text-white/90 tabular-nums">
                         T{request.season ?? 1} · E{request.episode ?? 1}
                       </span>
@@ -2997,6 +3123,12 @@ export function VideoPlayer({
                       title={activeStream?.releaseTitle || activeStream?.name || undefined}
                       className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-white/75 tabular-nums"
                     >
+                      {isDirectStream && request.directStreamGroup && (
+                        <span className="inline-flex items-center gap-1 rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-white/90">
+                          <Radio className="h-2.5 w-2.5 text-red-400" />
+                          <span>{request.directStreamGroup}</span>
+                        </span>
+                      )}
                       {activeStream && (
                         <>
                           <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold text-white">
@@ -3044,31 +3176,48 @@ export function VideoPlayer({
 
               {/* Ações da direita: Seletor Nativo / Embed + Bloquear pop-ups + Próximo Episódio */}
               <div className="flex items-center gap-2">
-                {/* Seletor discreto em pílula */}
-                <div className="flex items-center rounded-full border border-white/10 bg-[#121215]/90 p-0.5 backdrop-blur-md">
+                {/* Botão rápido "Abrir no VLC" para canais IPTV / streams diretos (.ts / .m3u8) */}
+                {isDirectStream && externalStreamUrl && (
                   <button
                     type="button"
-                    onClick={() => handleSwitchMode('native')}
-                    className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
-                      playerMode === 'native'
-                        ? 'bg-white text-zinc-950'
-                        : 'text-white/70 hover:text-white'
-                    }`}
+                    onClick={() => {
+                      void openExternalVideoUrl(externalStreamUrl, request.title, 0);
+                    }}
+                    title="Abrir este stream diretamente no VLC (ideal para .ts no Android / Fire TV)"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/20 bg-white/15 px-3 text-[11px] font-semibold text-white backdrop-blur-md transition-colors hover:bg-white hover:text-zinc-950"
                   >
-                    Player Nativo
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    <span>Abrir no VLC</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchMode('embed')}
-                    className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
-                      playerMode === 'embed'
-                        ? 'bg-white text-zinc-950'
-                        : 'text-white/70 hover:text-white'
-                    }`}
-                  >
-                    Embed (imdb.su)
-                  </button>
-                </div>
+                )}
+
+                {/* Seletor discreto em pílula (oculto para streams IPTV diretos) */}
+                {!isDirectStream && (
+                  <div className="flex items-center rounded-full border border-white/10 bg-[#121215]/90 p-0.5 backdrop-blur-md">
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchMode('native')}
+                      className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
+                        playerMode === 'native'
+                          ? 'bg-white text-zinc-950'
+                          : 'text-white/70 hover:text-white'
+                      }`}
+                    >
+                      Player Nativo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchMode('embed')}
+                      className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
+                        playerMode === 'embed'
+                          ? 'bg-white text-zinc-950'
+                          : 'text-white/70 hover:text-white'
+                      }`}
+                    >
+                      Embed (imdb.su)
+                    </button>
+                  </div>
+                )}
 
                 {/* Botão Baixar esta fonte (salva no disco o torrent atual; oculto no Android sem Servidor LAN) */}
                 {playerMode === 'native' &&
@@ -3709,39 +3858,56 @@ export function VideoPlayer({
                 )}
               </AnimatePresence>
 
-              {/* Barra de Progresso Interativa */}
-              <div className="mb-3 flex items-center gap-3">
-                <span className="w-12 text-right font-mono text-xs text-white/80 tabular-nums">
-                  {formatTime(displayTime)}
-                </span>
+              {/* Barra de Progresso Interativa (oculta em canais AO VIVO) */}
+              {isLiveStream ? (
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <div className="inline-flex items-center gap-2 rounded-full border border-red-400/30 bg-red-500/15 px-3 py-1 text-[11px] font-semibold text-red-200">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-red-400" />
+                    <span>Transmissão AO VIVO</span>
+                    {request.directStreamGroup && (
+                      <span className="text-white/60">· {request.directStreamGroup}</span>
+                    )}
+                  </div>
+                  {(onPrevChannel || onNextChannel) && (
+                    <span className="hidden text-[11px] text-white/55 sm:inline">
+                      CH+ / CH- ou PageUp / PageDown para trocar de canal
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <div className="mb-3 flex items-center gap-3">
+                  <span className="w-12 text-right font-mono text-xs text-white/80 tabular-nums">
+                    {formatTime(displayTime)}
+                  </span>
 
-                <div className="relative flex flex-1 items-center">
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/20">
-                    <div
-                      className="h-full bg-white transition-[width] duration-100"
-                      style={{ width: `${progressRatio}%` }}
+                  <div className="relative flex flex-1 items-center">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/20">
+                      <div
+                        className="h-full bg-white transition-[width] duration-100"
+                        style={{ width: `${progressRatio}%` }}
+                      />
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={effectiveDuration || 0}
+                      step={1}
+                      value={Math.min(displayTime, effectiveDuration || displayTime)}
+                      onChange={(e) => handleSeekBarChange(Number(e.target.value))}
+                      aria-label="Linha do tempo"
+                      className="absolute inset-0 h-5 w-full cursor-pointer opacity-0"
                     />
                   </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={effectiveDuration || 0}
-                    step={1}
-                    value={Math.min(displayTime, effectiveDuration || displayTime)}
-                    onChange={(e) => handleSeekBarChange(Number(e.target.value))}
-                    aria-label="Linha do tempo"
-                    className="absolute inset-0 h-5 w-full cursor-pointer opacity-0"
-                  />
-                </div>
 
-                <span className="w-12 font-mono text-xs text-white/60 tabular-nums">
-                  {formatTime(effectiveDuration)}
-                </span>
-              </div>
+                  <span className="w-12 font-mono text-xs text-white/60 tabular-nums">
+                    {formatTime(effectiveDuration)}
+                  </span>
+                </div>
+              )}
 
               {/* Linha de Botões */}
               <div className="flex items-center justify-between gap-3">
-                {/* Esquerda: Play, -10s, +10s, Volume */}
+                {/* Esquerda: Play, (Canal Anterior / Próximo OU -10s / +10s), Volume */}
                 <div className="flex items-center gap-1.5 sm:gap-2.5">
                   <button
                     type="button"
@@ -3756,25 +3922,56 @@ export function VideoPlayer({
                     )}
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => seekBy(-10)}
-                    aria-label="Voltar 10 segundos"
-                    title={isTouch ? 'Voltar 10s' : 'Voltar 10s (←)'}
-                    className="flex h-11 w-11 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/10 hover:text-white sm:h-9 sm:w-9"
-                  >
-                    <RotateCcw className="h-4 w-4" />
-                  </button>
+                  {isLiveStream ? (
+                    <>
+                      {onPrevChannel && (
+                        <button
+                          type="button"
+                          onClick={onPrevChannel}
+                          aria-label="Canal anterior"
+                          title="Canal anterior (ChannelDown / PageDown)"
+                          className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 text-xs font-medium text-white transition-colors hover:bg-white/20"
+                        >
+                          <SkipBack className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">Canal Anterior</span>
+                        </button>
+                      )}
+                      {onNextChannel && (
+                        <button
+                          type="button"
+                          onClick={onNextChannel}
+                          aria-label="Próximo canal"
+                          title="Próximo canal (ChannelUp / PageUp)"
+                          className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 text-xs font-medium text-white transition-colors hover:bg-white/20"
+                        >
+                          <span className="hidden sm:inline">Próximo Canal</span>
+                          <SkipForward className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => seekBy(-10)}
+                        aria-label="Voltar 10 segundos"
+                        title={isTouch ? 'Voltar 10s' : 'Voltar 10s (←)'}
+                        className="flex h-11 w-11 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/10 hover:text-white sm:h-9 sm:w-9"
+                      >
+                        <RotateCcw className="h-4 w-4" />
+                      </button>
 
-                  <button
-                    type="button"
-                    onClick={() => seekBy(10)}
-                    aria-label="Avançar 10 segundos"
-                    title={isTouch ? 'Avançar 10s' : 'Avançar 10s (→)'}
-                    className="flex h-11 w-11 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/10 hover:text-white sm:h-9 sm:w-9"
-                  >
-                    <RotateCw className="h-4 w-4" />
-                  </button>
+                      <button
+                        type="button"
+                        onClick={() => seekBy(10)}
+                        aria-label="Avançar 10 segundos"
+                        title={isTouch ? 'Avançar 10s' : 'Avançar 10s (→)'}
+                        className="flex h-11 w-11 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/10 hover:text-white sm:h-9 sm:w-9"
+                      >
+                        <RotateCw className="h-4 w-4" />
+                      </button>
+                    </>
+                  )}
 
                   {/* Volume */}
                   <div className="hidden items-center gap-2 sm:flex">
@@ -3805,22 +4002,24 @@ export function VideoPlayer({
 
                 {/* Direita: Fontes, Áudio, Legendas, Tela cheia */}
                 <div className="flex items-center gap-1 sm:gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setActivePopover((prev) => (prev === 'sources' ? null : 'sources'))
-                    }
-                    aria-label="Selecionar fonte"
-                    title="Fontes"
-                    className={`flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition-colors ${
-                      activePopover === 'sources'
-                        ? 'bg-white text-zinc-950'
-                        : 'text-white/80 hover:bg-white/10 hover:text-white'
-                    }`}
-                  >
-                    <Server className="h-4 w-4" />
-                    <span className="hidden md:inline">Fontes</span>
-                  </button>
+                  {!isDirectStream && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActivePopover((prev) => (prev === 'sources' ? null : 'sources'))
+                      }
+                      aria-label="Selecionar fonte"
+                      title="Fontes"
+                      className={`flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition-colors ${
+                        activePopover === 'sources'
+                          ? 'bg-white text-zinc-950'
+                          : 'text-white/80 hover:bg-white/10 hover:text-white'
+                      }`}
+                    >
+                      <Server className="h-4 w-4" />
+                      <span className="hidden md:inline">Fontes</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -3909,22 +4108,35 @@ export function VideoPlayer({
           className="fixed inset-x-0 bottom-0 z-40 border-t border-white/15 bg-[#09090B] px-4 py-2.5 pb-[calc(var(--safe-bottom,0px)+10px)]"
         >
           <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (playerMode === 'embed') {
-                  window.PlayHubAndroid?.tapWebView?.(0.13, 0.93);
-                  showOsd('-15s');
-                } else {
-                  seekBy(-15);
-                  scheduleControlsHide();
-                }
-              }}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#18181B] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-white/15"
-            >
-              <RotateCcw className="h-4 w-4" />
-              <span>◀◀ -15s</span>
-            </button>
+            {isLiveStream ? (
+              onPrevChannel && (
+                <button
+                  type="button"
+                  onClick={onPrevChannel}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#18181B] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-white/15"
+                >
+                  <SkipBack className="h-4 w-4" />
+                  <span>Canal Anterior</span>
+                </button>
+              )
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  if (playerMode === 'embed') {
+                    window.PlayHubAndroid?.tapWebView?.(0.13, 0.93);
+                    showOsd('-15s');
+                  } else {
+                    seekBy(-15);
+                    scheduleControlsHide();
+                  }
+                }}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#18181B] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-white/15"
+              >
+                <RotateCcw className="h-4 w-4" />
+                <span>◀◀ -15s</span>
+              </button>
+            )}
 
             <button
               ref={tvPlayButtonRef}
@@ -3954,31 +4166,46 @@ export function VideoPlayer({
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                if (playerMode === 'embed') {
-                  window.PlayHubAndroid?.tapWebView?.(0.19, 0.93);
-                  showOsd('+15s');
-                } else {
-                  seekBy(15);
-                  scheduleControlsHide();
-                }
-              }}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#18181B] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-white/15"
-            >
-              <RotateCw className="h-4 w-4" />
-              <span>▶▶ +15s</span>
-            </button>
+            {isLiveStream ? (
+              onNextChannel && (
+                <button
+                  type="button"
+                  onClick={onNextChannel}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#18181B] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-white/15"
+                >
+                  <span>Próximo Canal</span>
+                  <SkipForward className="h-4 w-4" />
+                </button>
+              )
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  if (playerMode === 'embed') {
+                    window.PlayHubAndroid?.tapWebView?.(0.19, 0.93);
+                    showOsd('+15s');
+                  } else {
+                    seekBy(15);
+                    scheduleControlsHide();
+                  }
+                }}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#18181B] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-white/15"
+              >
+                <RotateCw className="h-4 w-4" />
+                <span>▶▶ +15s</span>
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => handleSwitchMode(playerMode === 'embed' ? 'native' : 'embed')}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#18181B] px-3.5 text-xs font-medium text-white transition-colors hover:bg-white/15"
-            >
-              <Server className="h-4 w-4" />
-              <span>{playerMode === 'embed' ? 'Ir p/ Nativo' : 'Ir p/ Embed'}</span>
-            </button>
+            {!isDirectStream && (
+              <button
+                type="button"
+                onClick={() => handleSwitchMode(playerMode === 'embed' ? 'native' : 'embed')}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#18181B] px-3.5 text-xs font-medium text-white transition-colors hover:bg-white/15"
+              >
+                <Server className="h-4 w-4" />
+                <span>{playerMode === 'embed' ? 'Ir p/ Nativo' : 'Ir p/ Embed'}</span>
+              </button>
+            )}
 
             <button
               type="button"
